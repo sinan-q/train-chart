@@ -93,6 +93,7 @@ function App() {
   const [sortConfig, setSortConfig] = useState({ key: null, direction: 'ascending' });
   const [maxChanges, setMaxChanges] = useState(1);
   const [maxStops, setMaxStops] = useState(1);
+  const [expandedPathKey, setExpandedPathKey] = useState(null);
 
   // --- Helper function to get the current date in YYYY-MM-DD format ---
   const getCurrentDate = () => {
@@ -210,6 +211,7 @@ function App() {
     setScheduleList([]);
     setChartInfo(null);
     setAllJourneys([]);
+    setExpandedPathKey(null);
     setMaxStops(1);
     setMaxChanges(1);
     let currentErrors = [];
@@ -333,6 +335,10 @@ function App() {
         </button>
     );
   };
+  
+  const handlePathToggle = (pathKey) => {
+    setExpandedPathKey(prevKey => (prevKey === pathKey ? null : pathKey));
+  };
 
   return (
     <div className="bg-gray-900 min-h-screen flex items-start justify-center font-sans text-white p-4 pt-10">
@@ -413,32 +419,41 @@ function App() {
                     <span className="text-sm font-semibold text-white w-6 text-center">{maxChanges}</span>
                 </div>
               </div>
-              <ul className="space-y-4 max-h-96 overflow-y-auto">
-                {Object.entries(groupedAndFilteredJourneys).map(([pathKey, journeyGroup], groupIndex) => (
-                    <li key={groupIndex} className="bg-gray-700 p-4 rounded-lg">
-                        <div className="flex justify-between items-center mb-2">
+              <ul className="space-y-2 max-h-96 overflow-y-auto">
+                {Object.entries(groupedAndFilteredJourneys).map(([pathKey, journeyGroup], groupIndex) => {
+                    const isExpanded = expandedPathKey === pathKey;
+                    return (
+                    <li key={groupIndex} className="bg-gray-700 rounded-lg">
+                        <button onClick={() => handlePathToggle(pathKey)} className="w-full p-4 flex justify-between items-center text-left">
                             <p className="text-sm font-semibold">
                                 Path Option {groupIndex + 1}: <span className="text-xs font-normal bg-gray-600 px-2 py-1 rounded-md">{pathKey.replaceAll('→', ' → ')}</span>
                             </p>
-                            <p className="text-xs text-gray-400">{journeyGroup.length} combination(s)</p>
-                        </div>
-                        <ul className="space-y-1 pl-4 border-l-2 border-gray-600">
-                            {journeyGroup.map((journey, journeyIndex) => (
-                                <li key={journeyIndex} className="flex flex-wrap items-center gap-2 text-xs">
-                                    <span className="text-gray-400">{journeyIndex + 1}.</span>
-                                    {journey.map((berth, berthIndex) => (
-                                    <React.Fragment key={berthIndex}>
-                                        <span className="text-gray-300">
-                                        {berth.coachName}-{berth.berthNumber}
-                                        </span>
-                                        {berthIndex < journey.length - 1 && <span className="text-green-400 font-bold">→</span>}
-                                    </React.Fragment>
+                            <div className="flex items-center">
+                                <p className="text-xs text-gray-400 mr-3">{journeyGroup.length} combination(s)</p>
+                                <span className={`transform transition-transform duration-200 ${isExpanded ? 'rotate-90' : ''}`}>▶</span>
+                            </div>
+                        </button>
+                        {isExpanded && (
+                            <div className="px-4 pb-4">
+                                <ul className="space-y-1 pl-4 border-l-2 border-gray-600">
+                                    {journeyGroup.map((journey, journeyIndex) => (
+                                        <li key={journeyIndex} className="flex flex-wrap items-center gap-2 text-xs">
+                                            <span className="text-gray-400">{journeyIndex + 1}.</span>
+                                            {journey.map((berth, berthIndex) => (
+                                            <React.Fragment key={berthIndex}>
+                                                <span className="text-gray-300">
+                                                {berth.coachName}-{berth.berthNumber}
+                                                </span>
+                                                {berthIndex < journey.length - 1 && <span className="text-green-400 font-bold">→</span>}
+                                            </React.Fragment>
+                                            ))}
+                                        </li>
                                     ))}
-                                </li>
-                            ))}
-                        </ul>
+                                </ul>
+                            </div>
+                        )}
                     </li>
-                ))}
+                )})}
               </ul>
             </div>
           }
