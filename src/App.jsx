@@ -207,46 +207,69 @@ function App() {
             setError(prev => prev ? `${prev}\nBerths: ${berthResponse.error}` : `Berths: ${berthResponse.error}`);
         } else if (berthResponse.vbd) {
             const destinationInfo = processedSchedule.find(s => s.stationCode === destinationStation);
-            if (!destinationInfo) {
-                setError(prev => (prev ? prev + '\n' : '') + `Destination '${destinationStation}' not in schedule. Cannot filter or process berths.`);
-                setBerthList([]); // Clear berths if destination is invalid
+            const boardingInfo = processedSchedule.find(s => s.stationCode === stationCode);
+
+            if (!destinationInfo || !boardingInfo) {
+                setError(prev => (prev ? prev + '\n' : '') + `Boarding or Destination station not in schedule. Cannot process berths.`);
+                setBerthList([]);
             } else {
                 const destinationSerialNumber = parseInt(destinationInfo.stnSerialNumber, 10);
+                const boardingSerialNumber = parseInt(boardingInfo.stnSerialNumber, 10);
 
-                // Manipulate 'to' station if it's after the destination
-                const manipulatedBerths = berthResponse.vbd.map(berth => {
-                    const toStationInfo = processedSchedule.find(s => s.stationCode === berth.to);
-                    if (toStationInfo && parseInt(toStationInfo.stnSerialNumber, 10) > destinationSerialNumber) {
-                        return { ...berth, to: destinationStation };
-                    }
-                    return berth;
-                });
+                // Manipulate and filter berths based on the user's journey
+                const finalBerths = berthResponse.vbd
+                    .map(berth => {
+                        // Create a mutable copy for manipulation
+                        let manipulatedBerth = { ...berth };
+                        const fromStationInfo = processedSchedule.find(s => s.stationCode === manipulatedBerth.from);
+                        const toStationInfo = processedSchedule.find(s => s.stationCode === manipulatedBerth.to);
 
-                // Calculate duration based on the (potentially manipulated) berths
-                const processedBerths = manipulatedBerths.map(berth => {
-                    const fromStation = processedSchedule.find(s => s.stationCode === berth.from);
-                    const toStation = processedSchedule.find(s => s.stationCode === berth.to);
-                    let duration = '--';
-                    if (fromStation && toStation) {
-                        duration = calculateDuration(
+                        if (!fromStationInfo || !toStationInfo) return null;
+
+                        // Manipulate FROM station
+                        if (parseInt(fromStationInfo.stnSerialNumber, 10) < boardingSerialNumber) {
+                            manipulatedBerth.from = stationCode;
+                        }
+
+                        // Manipulate TO station
+                        if (parseInt(toStationInfo.stnSerialNumber, 10) > destinationSerialNumber) {
+                            manipulatedBerth.to = destinationStation;
+                        }
+                        
+                        return manipulatedBerth;
+                    })
+                    .filter(berth => {
+                        // Filter out nulls and berths that are now invalid for the user's journey
+                        if (!berth) return false;
+
+                        const fromStationInfo = processedSchedule.find(s => s.stationCode === berth.from);
+                        const toStationInfo = processedSchedule.find(s => s.stationCode === berth.to);
+                        
+                        if (!fromStationInfo || !toStationInfo) return false;
+
+                        const fromSerialNumber = parseInt(fromStationInfo.stnSerialNumber, 10);
+                        const toSerialNumber = parseInt(toStationInfo.stnSerialNumber, 10);
+                        
+                        // The journey must be valid (from < to) and relevant to the user's selection.
+                        // The start must be before the destination, and the end must be after the boarding station.
+                        return fromSerialNumber < toSerialNumber && fromSerialNumber < destinationSerialNumber && toSerialNumber > boardingSerialNumber;
+                    })
+                    .map(berth => {
+                        // Final duration calculation on the fully processed berth
+                        const fromStation = processedSchedule.find(s => s.stationCode === berth.from);
+                        const toStation = processedSchedule.find(s => s.stationCode === berth.to);
+                        
+                        const duration = calculateDuration(
                             fromStation.departureTime,
                             fromStation.dayCount,
                             toStation.arrivalTime,
                             toStation.dayCount
                         );
-                    }
-                    return { ...berth, travelDuration: duration };
-                });
-                
-                // Filter berths that start before the destination
-                const filteredBerths = processedBerths.filter(berth => {
-                    const fromStationInfo = processedSchedule.find(s => s.stationCode === berth.from);
-                    if (!fromStationInfo) return false;
-                    const fromSerialNumber = parseInt(fromStationInfo.stnSerialNumber, 10);
-                    return fromSerialNumber < destinationSerialNumber;
-                });
+                        
+                        return { ...berth, travelDuration: duration };
+                    });
 
-                setBerthList(filteredBerths);
+                setBerthList(finalBerths);
             }
         }
 
