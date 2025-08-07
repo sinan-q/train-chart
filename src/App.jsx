@@ -72,6 +72,32 @@ const durationToMinutes = (durationStr) => {
     return hours * 60 + minutes;
 };
 
+// --- Helper function to format time to AM/PM ---
+const formatTimeAMPM = (timeStr) => {
+    if (timeStr === '--' || !timeStr) return '--';
+    const [hours, minutes] = timeStr.split(':').map(Number);
+    const ampm = hours >= 12 ? 'PM' : 'AM';
+    const formattedHours = hours % 12 || 12; // Convert 0 to 12
+    return `${String(formattedHours).padStart(2, '0')}:${String(minutes).padStart(2, '0')} ${ampm}`;
+};
+
+const formatDateTimeAMPM = (dateTimeStr) => {
+    if (!dateTimeStr) return '--';
+    try {
+        const date = new Date(dateTimeStr);
+        return date.toLocaleString('en-US', {
+            month: 'short',
+            day: 'numeric',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: true,
+        });
+    } catch (e) {
+        return dateTimeStr; // Fallback to original string if format is unexpected
+    }
+};
+
+
 // --- Main App Component ---
 function App() {
   // State for the API input fields
@@ -267,7 +293,7 @@ function App() {
         setChartInfo({
             chartOneDate: compositionResponse.chartOneDate,
             chartTwoDate: compositionResponse.chartTwoDate,
-            remoteStationName: compositionResponse.remoteStationName
+            remoteStationName: compositionResponse.remote // Corrected key
         });
         
         const berthResponse = await fetchVacantBerths(trainNo, stationCode, journeyDate, compositionResponse.remote, compositionResponse.from);
@@ -345,9 +371,9 @@ function App() {
         
         <header className="text-center mb-10">
           <h1 className="text-4xl md:text-5xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-teal-500">
-            IRCTC Train Info Finder
+            Train Journey Planner
           </h1>
-          <p className="text-gray-400 mt-2">Display schedule and fetch vacant berths.</p>
+          <p className="text-gray-400 mt-2">Find vacant berths and construct possible journeys.</p>
         </header>
 
         <div className="bg-gray-800 p-8 rounded-xl shadow-2xl border border-gray-700">
@@ -372,7 +398,7 @@ function App() {
             </div>
             
             <button type="submit" disabled={isLoading} className="w-full mt-6 bg-gradient-to-r from-orange-600 to-teal-600 hover:from-orange-700 hover:to-teal-700 text-white font-bold py-3 px-4 rounded-lg transition-all duration-300 ease-in-out transform hover:scale-105 disabled:from-gray-500 disabled:to-gray-600 disabled:cursor-not-allowed">
-              {isLoading ? 'Fetching Berths...' : 'Display Schedule & Fetch Berths'}
+              {isLoading ? 'Finding Berths...' : 'Find Journeys'}
             </button>
           </form>
         </div>
@@ -381,11 +407,21 @@ function App() {
           {error && <div className="bg-red-900/50 border border-red-700 text-red-300 p-4 rounded-lg text-center whitespace-pre-line"><p><strong>Error:</strong> {error}</p></div>}
           
           {chartInfo && !isLoading && (
-            <div className="bg-gray-800/50 p-4 rounded-xl border border-gray-700 text-center text-sm">
-                <p className="text-gray-300"><span className="font-semibold text-teal-400">Remote Station:</span> {chartInfo.remoteStationName}</p>
-                <div className="mt-2 text-xs text-gray-400">
-                    <span><span className="font-semibold">Chart 1:</span> {chartInfo.chartOneDate}</span>
-                    {chartInfo.chartTwoDate && <span className="ml-4"><span className="font-semibold">Chart 2:</span> {chartInfo.chartTwoDate}</span>}
+            <div className="bg-gray-800/50 p-6 rounded-xl border border-gray-700 text-sm">
+                <p className="text-gray-300 text-center mb-4">
+                    <span className="font-semibold text-teal-400">Remote Station:</span> {chartInfo.remoteStationName}
+                </p>
+                <div className="flex justify-center gap-4 text-xs text-gray-400">
+                    <div className="bg-gray-700 p-3 rounded-lg text-center">
+                        <p className="font-semibold mb-1">Chart 1 Prepared</p>
+                        <p className="text-white">{formatDateTimeAMPM(chartInfo.chartOneDate)}</p>
+                    </div>
+                    {chartInfo.chartTwoDate && 
+                        <div className="bg-gray-700 p-3 rounded-lg text-center">
+                            <p className="font-semibold mb-1">Chart 2 Prepared</p>
+                            <p className="text-white">{formatDateTimeAMPM(chartInfo.chartTwoDate)}</p>
+                        </div>
+                    }
                 </div>
             </div>
           )}
@@ -393,7 +429,7 @@ function App() {
           {scheduleList.length > 0 && 
             <div className="bg-gray-800/50 p-6 rounded-xl border border-gray-700">
               <h2 className="text-2xl font-semibold mb-4 text-teal-300">Train Schedule</h2>
-              <ul className="space-y-3 max-h-96 overflow-y-auto">{scheduleList.map((stn) => (<li key={stn.stnSerialNumber} className="bg-gray-700 p-4 rounded-lg grid grid-cols-2 md:grid-cols-4 gap-4 items-center text-sm"><span className="font-medium text-white col-span-2 md:col-span-1">{stn.stationCode} - {stn.stationName}</span><span className="text-gray-300">Arrival: {stn.arrivalTime}</span><span className="text-gray-300">Departure: {stn.departureTime}</span><span className="text-teal-400 text-right">Travel: {stn.travelDuration}</span></li>))}</ul>
+              <ul className="space-y-3 max-h-96 overflow-y-auto">{scheduleList.map((stn) => (<li key={stn.stnSerialNumber} className="bg-gray-700 p-4 rounded-lg grid grid-cols-2 md:grid-cols-4 gap-4 items-center text-sm"><span className="font-medium text-white col-span-2 md:col-span-1">{stn.stationCode} - {stn.stationName}</span><span className="text-gray-300">Arrival: {formatTimeAMPM(stn.arrivalTime)}</span><span className="text-gray-300">Departure: {formatTimeAMPM(stn.departureTime)}</span><span className="text-teal-400 text-right">Travel: {stn.travelDuration}</span></li>))}</ul>
             </div>
           }
 
