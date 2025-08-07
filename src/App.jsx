@@ -87,7 +87,7 @@ function App() {
   const [berthList, setBerthList] = useState([]);
   const [scheduleList, setScheduleList] = useState([]);
   const [chartInfo, setChartInfo] = useState(null);
-  const [journeys, setJourneys] = useState([]);
+  const [allJourneys, setAllJourneys] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
   const [sortConfig, setSortConfig] = useState({ key: null, direction: 'ascending' });
@@ -181,10 +181,23 @@ function App() {
     return findPathsRecursive(startStation, []);
   };
 
-  // --- Filter journeys based on the slider ---
-  const filteredJourneys = useMemo(() => {
-    return journeys.filter(journey => journey.length <= maxChanges);
-  }, [journeys, maxChanges]);
+  // --- Filter and Group journeys based on the slider for rendering ---
+  const groupedAndFilteredJourneys = useMemo(() => {
+    const filtered = allJourneys.filter(journey => journey.length <= maxChanges);
+
+    const grouped = filtered.reduce((acc, journey) => {
+      // Create a key for the path, e.g., "YPR→SA→KTU"
+      const pathKey = journey[0].from + '→' + journey.map(b => b.to).join('→');
+      
+      if (!acc[pathKey]) {
+        acc[pathKey] = [];
+      }
+      acc[pathKey].push(journey);
+      return acc;
+    }, {});
+
+    return grouped;
+  }, [allJourneys, maxChanges]);
 
 
   // --- Event Handler for Form Submission ---
@@ -196,7 +209,7 @@ function App() {
     setBerthList([]);
     setScheduleList([]);
     setChartInfo(null);
-    setJourneys([]);
+    setAllJourneys([]);
     setMaxStops(1);
     setMaxChanges(1);
     let currentErrors = [];
@@ -218,7 +231,7 @@ function App() {
                 const boardingInfo = processedSchedule.find(s => s.stationCode === stationCode);
                 const destinationInfo = processedSchedule.find(s => s.stationCode === destinationStation);
                 if (boardingInfo && destinationInfo) {
-                    const max = parseInt(destinationInfo.stnSerialNumber) - parseInt(boardingInfo.stnSerialNumber) - 1;
+                    const max = parseInt(destinationInfo.stnSerialNumber) - parseInt(boardingInfo.stnSerialNumber);
                     setMaxStops(max > 1 ? max : 1);
                     setMaxChanges(max > 1 ? max : 1);
                 }
@@ -297,7 +310,7 @@ function App() {
                 setBerthList(finalBerths);
                 
                 const possibleJourneys = findPossibleJourneys(stationCode, destinationStation, finalBerths);
-                setJourneys(possibleJourneys);
+                setAllJourneys(possibleJourneys);
             }
         }
 
@@ -390,17 +403,43 @@ function App() {
             </div>
           }
 
-          {journeys.length > 0 && 
+          {allJourneys.length > 0 && 
             <div className="bg-gray-800/50 p-6 rounded-xl border border-gray-700">
               <div className="flex justify-between items-center mb-4 flex-wrap gap-y-2">
-                <h2 className="text-2xl font-semibold text-green-400">Possible Journeys ({filteredJourneys.length})</h2>
+                <h2 className="text-2xl font-semibold text-green-400">Possible Journeys ({Object.keys(groupedAndFilteredJourneys).length} paths)</h2>
                 <div className="flex items-center gap-3 w-full sm:w-auto">
                     <label htmlFor="max-changes-slider" className="text-sm text-gray-400 whitespace-nowrap">Max Changes:</label>
                     <input id="max-changes-slider" type="range" min="1" max={maxStops} value={maxChanges} onChange={(e) => setMaxChanges(Number(e.target.value))} className="w-full h-2 bg-gray-600 rounded-lg appearance-none cursor-pointer"/>
                     <span className="text-sm font-semibold text-white w-6 text-center">{maxChanges}</span>
                 </div>
               </div>
-              <ul className="space-y-4 max-h-96 overflow-y-auto">{filteredJourneys.map((journey, journeyIndex) => (<li key={journeyIndex} className="bg-gray-700 p-4 rounded-lg"><p className="text-sm mb-2 font-semibold">Journey Option {journeyIndex + 1}</p><div className="flex flex-wrap items-center gap-2">{journey.map((berth, berthIndex) => (<React.Fragment key={berthIndex}><span className="text-xs bg-gray-600 px-2 py-1 rounded-md">{berth.from} → {berth.to} <span className="text-gray-400">({berth.coachName}-{berth.berthNumber})</span></span>{berthIndex < journey.length - 1 && <span className="text-green-400 font-bold">→</span>}</React.Fragment>))}</div></li>))}</ul>
+              <ul className="space-y-4 max-h-96 overflow-y-auto">
+                {Object.entries(groupedAndFilteredJourneys).map(([pathKey, journeyGroup], groupIndex) => (
+                    <li key={groupIndex} className="bg-gray-700 p-4 rounded-lg">
+                        <div className="flex justify-between items-center mb-2">
+                            <p className="text-sm font-semibold">
+                                Path Option {groupIndex + 1}: <span className="text-xs font-normal bg-gray-600 px-2 py-1 rounded-md">{pathKey.replaceAll('→', ' → ')}</span>
+                            </p>
+                            <p className="text-xs text-gray-400">{journeyGroup.length} combination(s)</p>
+                        </div>
+                        <ul className="space-y-1 pl-4 border-l-2 border-gray-600">
+                            {journeyGroup.map((journey, journeyIndex) => (
+                                <li key={journeyIndex} className="flex flex-wrap items-center gap-2 text-xs">
+                                    <span className="text-gray-400">{journeyIndex + 1}.</span>
+                                    {journey.map((berth, berthIndex) => (
+                                    <React.Fragment key={berthIndex}>
+                                        <span className="text-gray-300">
+                                        {berth.coachName}-{berth.berthNumber}
+                                        </span>
+                                        {berthIndex < journey.length - 1 && <span className="text-green-400 font-bold">→</span>}
+                                    </React.Fragment>
+                                    ))}
+                                </li>
+                            ))}
+                        </ul>
+                    </li>
+                ))}
+              </ul>
             </div>
           }
         </div>
