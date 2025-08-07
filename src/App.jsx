@@ -87,6 +87,7 @@ function App() {
   const [berthList, setBerthList] = useState([]);
   const [scheduleList, setScheduleList] = useState([]);
   const [chartInfo, setChartInfo] = useState(null);
+  const [journeys, setJourneys] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
   const [sortConfig, setSortConfig] = useState({ key: null, direction: 'ascending' });
@@ -163,6 +164,26 @@ function App() {
     setSortConfig({ key, direction });
   };
 
+  // --- Pathfinding logic to find all possible journeys ---
+  const findPossibleJourneys = (startStation, endStation, availableBerths) => {
+    const findPathsRecursive = (currentStation, currentPath) => {
+      if (currentStation === endStation) {
+        return [currentPath];
+      }
+
+      const nextSteps = availableBerths.filter(berth => berth.from === currentStation);
+      let allPaths = [];
+
+      for (const nextBerth of nextSteps) {
+        if (currentPath.includes(nextBerth)) continue; // Avoid cycles
+        const paths = findPathsRecursive(nextBerth.to, [...currentPath, nextBerth]);
+        allPaths.push(...paths);
+      }
+      return allPaths;
+    };
+    return findPathsRecursive(startStation, []);
+  };
+
 
   // --- Event Handler for Form Submission ---
   const handleSubmit = async (event) => {
@@ -173,6 +194,7 @@ function App() {
     setBerthList([]);
     setScheduleList([]);
     setChartInfo(null);
+    setJourneys([]);
     let currentErrors = [];
     let processedSchedule = [];
 
@@ -227,7 +249,7 @@ function App() {
         setChartInfo({
             chartOneDate: compositionResponse.chartOneDate,
             chartTwoDate: compositionResponse.chartTwoDate,
-            remoteStationName: compositionResponse.remote
+            remoteStationName: compositionResponse.remoteStationName
         });
         
         const berthResponse = await fetchVacantBerths(
@@ -254,19 +276,16 @@ function App() {
                 // Manipulate and filter berths based on the user's journey
                 const finalBerths = berthResponse.vbd
                     .map(berth => {
-                        // Create a mutable copy for manipulation
                         let manipulatedBerth = { ...berth };
                         const fromStationInfo = processedSchedule.find(s => s.stationCode === manipulatedBerth.from);
                         const toStationInfo = processedSchedule.find(s => s.stationCode === manipulatedBerth.to);
 
                         if (!fromStationInfo || !toStationInfo) return null;
 
-                        // Manipulate FROM station
                         if (parseInt(fromStationInfo.stnSerialNumber, 10) < boardingSerialNumber) {
                             manipulatedBerth.from = stationCode;
                         }
 
-                        // Manipulate TO station
                         if (parseInt(toStationInfo.stnSerialNumber, 10) > destinationSerialNumber) {
                             manipulatedBerth.to = destinationStation;
                         }
@@ -274,37 +293,26 @@ function App() {
                         return manipulatedBerth;
                     })
                     .filter(berth => {
-                        // Filter out nulls and berths that are now invalid for the user's journey
                         if (!berth) return false;
-
                         const fromStationInfo = processedSchedule.find(s => s.stationCode === berth.from);
                         const toStationInfo = processedSchedule.find(s => s.stationCode === berth.to);
-                        
                         if (!fromStationInfo || !toStationInfo) return false;
-
                         const fromSerialNumber = parseInt(fromStationInfo.stnSerialNumber, 10);
                         const toSerialNumber = parseInt(toStationInfo.stnSerialNumber, 10);
-                        
-                        // The journey must be valid (from < to) and relevant to the user's selection.
-                        // The start must be before the destination, and the end must be after or at the boarding station.
                         return fromSerialNumber < toSerialNumber && fromSerialNumber < destinationSerialNumber && toSerialNumber > boardingSerialNumber;
                     })
                     .map(berth => {
-                        // Final duration calculation on the fully processed berth
                         const fromStation = processedSchedule.find(s => s.stationCode === berth.from);
                         const toStation = processedSchedule.find(s => s.stationCode === berth.to);
-                        
-                        const duration = calculateDuration(
-                            fromStation.departureTime,
-                            fromStation.dayCount,
-                            toStation.arrivalTime,
-                            toStation.dayCount
-                        );
-                        
+                        const duration = calculateDuration(fromStation.departureTime, fromStation.dayCount, toStation.arrivalTime, toStation.dayCount);
                         return { ...berth, travelDuration: duration };
                     });
 
                 setBerthList(finalBerths);
+                
+                // Find all complete journeys from the processed berths
+                const possibleJourneys = findPossibleJourneys(stationCode, destinationStation, finalBerths);
+                setJourneys(possibleJourneys);
             }
         }
 
@@ -422,6 +430,30 @@ function App() {
                     <span className="text-xs text-gray-400 bg-gray-800 px-2 py-1 rounded-full justify-self-center">{item.from} → {item.to}</span>
                     <span className="text-orange-400 text-right">Duration: {item.travelDuration}</span>
                   </li>
+                ))}
+              </ul>
+            </div>
+          }
+
+          {/* Possible Journeys Display */}
+          {journeys.length > 0 && 
+            <div className="bg-gray-800/50 p-6 rounded-xl border border-gray-700">
+              <h2 className="text-2xl font-semibold mb-4 text-green-400">Possible Journeys ({journeys.length})</h2>
+              <ul className="space-y-4 max-h-96 overflow-y-auto">
+                {journeys.map((journey, journeyIndex) => (
+                    <li key={journeyIndex} className="bg-gray-700 p-4 rounded-lg">
+                        <p className="text-sm mb-2 font-semibold">Journey Option {journeyIndex + 1}</p>
+                        <div className="flex flex-wrap items-center gap-2">
+                            {journey.map((berth, berthIndex) => (
+                                <React.Fragment key={berthIndex}>
+                                    <span className="text-xs bg-gray-600 px-2 py-1 rounded-md">
+                                        {berth.from} → {berth.to} <span className="text-gray-400">({berth.coachName}-{berth.berthNumber})</span>
+                                    </span>
+                                    {berthIndex < journey.length - 1 && <span className="text-green-400 font-bold">→</span>}
+                                </React.Fragment>
+                            ))}
+                        </div>
+                    </li>
                 ))}
               </ul>
             </div>
