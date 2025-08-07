@@ -68,6 +68,7 @@ function App() {
   // State for the API input fields
   const [trainNo, setTrainNo] = useState('16527');
   const [stationCode, setStationCode] = useState('YPR');
+  const [destinationStation, setDestinationStation] = useState('KTU');
   
   // State for the manual JSON input for the schedule, with the default value
   const [manualScheduleJson, setManualScheduleJson] = useState(JSON.stringify(defaultScheduleJson, null, 2));
@@ -159,22 +160,48 @@ function App() {
         if (berthResponse.error) {
             setError(prev => prev ? `${prev}\nBerths: ${berthResponse.error}` : `Berths: ${berthResponse.error}`);
         } else if (berthResponse.vbd) {
-            // Process berths to add travel duration for each vacant leg
-            const processedBerths = berthResponse.vbd.map(berth => {
-                const fromStation = processedSchedule.find(s => s.stationCode === berth.from);
-                const toStation = processedSchedule.find(s => s.stationCode === berth.to);
-                let duration = '--';
-                if (fromStation && toStation) {
-                    duration = calculateDuration(
-                        fromStation.departureTime,
-                        fromStation.dayCount,
-                        toStation.arrivalTime,
-                        toStation.dayCount
-                    );
-                }
-                return { ...berth, travelDuration: duration };
-            });
-            setBerthList(processedBerths);
+            const destinationInfo = processedSchedule.find(s => s.stationCode === destinationStation);
+            if (!destinationInfo) {
+                setError(prev => (prev ? prev + '\n' : '') + `Destination '${destinationStation}' not in schedule. Cannot filter or process berths.`);
+                setBerthList([]); // Clear berths if destination is invalid
+            } else {
+                const destinationSerialNumber = parseInt(destinationInfo.stnSerialNumber, 10);
+
+                // Manipulate 'to' station if it's after the destination
+                const manipulatedBerths = berthResponse.vbd.map(berth => {
+                    const toStationInfo = processedSchedule.find(s => s.stationCode === berth.to);
+                    if (toStationInfo && parseInt(toStationInfo.stnSerialNumber, 10) > destinationSerialNumber) {
+                        return { ...berth, to: destinationStation };
+                    }
+                    return berth;
+                });
+
+                // Calculate duration based on the (potentially manipulated) berths
+                const processedBerths = manipulatedBerths.map(berth => {
+                    const fromStation = processedSchedule.find(s => s.stationCode === berth.from);
+                    const toStation = processedSchedule.find(s => s.stationCode === berth.to);
+                    let duration = '--';
+                    if (fromStation && toStation) {
+                        duration = calculateDuration(
+                            fromStation.departureTime,
+                            fromStation.dayCount,
+                            toStation.arrivalTime,
+                            toStation.dayCount
+                        );
+                    }
+                    return { ...berth, travelDuration: duration };
+                });
+                
+                // Filter berths that start before the destination
+                const filteredBerths = processedBerths.filter(berth => {
+                    const fromStationInfo = processedSchedule.find(s => s.stationCode === berth.from);
+                    if (!fromStationInfo) return false;
+                    const fromSerialNumber = parseInt(fromStationInfo.stnSerialNumber, 10);
+                    return fromSerialNumber < destinationSerialNumber;
+                });
+
+                setBerthList(filteredBerths);
+            }
         }
 
     } catch (err) {
@@ -198,15 +225,19 @@ function App() {
         <div className="bg-gray-800 p-8 rounded-xl shadow-2xl border border-gray-700">
           <form onSubmit={handleSubmit}>
             <div className="grid md:grid-cols-3 gap-6 mb-6">
-              <div className="md:col-span-1">
+              <div>
                 <label htmlFor="train-no" className="block mb-2 text-sm font-medium text-gray-300">Train Number</label>
                 <input type="text" id="train-no" value={trainNo} onChange={(e) => setTrainNo(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500" placeholder="For Berth API" />
               </div>
-              <div className="md:col-span-1">
-                <label htmlFor="station-code" className="block mb-2 text-sm font-medium text-gray-300">Station Code</label>
+              <div>
+                <label htmlFor="station-code" className="block mb-2 text-sm font-medium text-gray-300">Boarding Station</label>
                 <input type="text" id="station-code" value={stationCode} onChange={(e) => setStationCode(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500" placeholder="For Berth API" />
               </div>
-              <div className="md:col-span-1">
+               <div>
+                <label htmlFor="dest-station" className="block mb-2 text-sm font-medium text-gray-300">Destination</label>
+                <input type="text" id="dest-station" value={destinationStation} onChange={(e) => setDestinationStation(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500" placeholder="Filter Berths" />
+              </div>
+              <div className="md:col-span-3">
                  <label htmlFor="manual-schedule-json" className="block mb-2 text-sm font-medium text-gray-300">Schedule JSON</label>
                  <textarea id="manual-schedule-json" rows="5" value={manualScheduleJson} onChange={(e) => setManualScheduleJson(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 font-mono text-xs" placeholder='Paste Schedule JSON here...'></textarea>
               </div>
