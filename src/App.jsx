@@ -86,6 +86,7 @@ function App() {
   // State for API responses and loading status
   const [berthList, setBerthList] = useState([]);
   const [scheduleList, setScheduleList] = useState([]);
+  const [chartInfo, setChartInfo] = useState(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
   const [sortConfig, setSortConfig] = useState({ key: null, direction: 'ascending' });
@@ -171,6 +172,7 @@ function App() {
     setError(null);
     setBerthList([]);
     setScheduleList([]);
+    setChartInfo(null);
     let currentErrors = [];
     let processedSchedule = [];
 
@@ -220,6 +222,13 @@ function App() {
              setIsLoading(false);
              return;
         }
+        
+        // Set chart info state from composition response
+        setChartInfo({
+            chartOneDate: compositionResponse.chartOneDate,
+            chartTwoDate: compositionResponse.chartTwoDate,
+            remoteStationName: compositionResponse.remote
+        });
         
         const berthResponse = await fetchVacantBerths(
             trainNo,
@@ -339,7 +348,7 @@ function App() {
               </div>
               <div>
                 <label htmlFor="station-code" className="block mb-2 text-sm font-medium text-gray-300">Boarding Station</label>
-                <input type="text" id="station-code" value={stationCode} onChange={(e) => setStationCode(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-ne focus:ring-2 focus:ring-orange-500" placeholder="For Berth API" />
+                <input type="text" id="station-code" value={stationCode} onChange={(e) => setStationCode(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500" placeholder="For Berth API" />
               </div>
                <div>
                 <label htmlFor="dest-station" className="block mb-2 text-sm font-medium text-gray-300">Destination</label>
@@ -360,6 +369,19 @@ function App() {
         <div className="mt-10 space-y-8">
           {error && <div className="bg-red-900/50 border border-red-700 text-red-300 p-4 rounded-lg text-center whitespace-pre-line"><p><strong>Error:</strong> {error}</p></div>}
           
+          {/* Chart Info Display */}
+          {chartInfo && !isLoading && (
+            <div className="bg-gray-800/50 p-4 rounded-xl border border-gray-700 text-center text-sm">
+                <p className="text-gray-300">
+                    <span className="font-semibold text-teal-400">Remote Station:</span> {chartInfo.remoteStationName}
+                </p>
+                <div className="mt-2 text-xs text-gray-400">
+                    <span><span className="font-semibold">Chart 1:</span> {chartInfo.chartOneDate}</span>
+                    {chartInfo.chartTwoDate && <span className="ml-4"><span className="font-semibold">Chart 2:</span> {chartInfo.chartTwoDate}</span>}
+                </div>
+            </div>
+          )}
+
           {/* Schedule Display */}
           {scheduleList.length > 0 && 
             <div className="bg-gray-800/50 p-6 rounded-xl border border-gray-700">
@@ -382,7 +404,7 @@ function App() {
           {berthList.length > 0 && 
             <div className="bg-gray-800/50 p-6 rounded-xl border border-gray-700">
               <div className="flex justify-between items-center mb-4 flex-wrap gap-y-2">
-                <h2 className="text-2xl font-semibold text-orange-300">Available Berths</h2>
+                <h2 className="text-2xl font-semibold text-orange-300">Available Berths ({sortedBerths.length})</h2>
                 <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs text-gray-400">Sort by:</span>
                     <SortButton sortKey="coachName">Coach</SortButton>
