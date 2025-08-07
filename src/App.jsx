@@ -91,6 +91,8 @@ function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
   const [sortConfig, setSortConfig] = useState({ key: null, direction: 'ascending' });
+  const [maxChanges, setMaxChanges] = useState(1);
+  const [maxStops, setMaxStops] = useState(1);
 
   // --- Helper function to get the current date in YYYY-MM-DD format ---
   const getCurrentDate = () => {
@@ -138,18 +140,13 @@ function App() {
             let aValue = a[sortConfig.key];
             let bValue = b[sortConfig.key];
 
-            // Handle numeric or special case sorting
             if (sortConfig.key === 'travelDuration') {
                 aValue = durationToMinutes(a.travelDuration);
                 bValue = durationToMinutes(b.travelDuration);
             }
 
-            if (aValue < bValue) {
-                return sortConfig.direction === 'ascending' ? -1 : 1;
-            }
-            if (aValue > bValue) {
-                return sortConfig.direction === 'ascending' ? 1 : -1;
-            }
+            if (aValue < bValue) return sortConfig.direction === 'ascending' ? -1 : 1;
+            if (aValue > bValue) return sortConfig.direction === 'ascending' ? 1 : -1;
             return 0;
         });
     }
@@ -175,7 +172,7 @@ function App() {
       let allPaths = [];
 
       for (const nextBerth of nextSteps) {
-        if (currentPath.includes(nextBerth)) continue; // Avoid cycles
+        if (currentPath.find(p => p.berthNumber === nextBerth.berthNumber && p.coachName === nextBerth.coachName)) continue; // Avoid using the same berth twice
         const paths = findPathsRecursive(nextBerth.to, [...currentPath, nextBerth]);
         allPaths.push(...paths);
       }
@@ -183,6 +180,11 @@ function App() {
     };
     return findPathsRecursive(startStation, []);
   };
+
+  // --- Filter journeys based on the slider ---
+  const filteredJourneys = useMemo(() => {
+    return journeys.filter(journey => journey.length <= maxChanges);
+  }, [journeys, maxChanges]);
 
 
   // --- Event Handler for Form Submission ---
@@ -195,6 +197,8 @@ function App() {
     setScheduleList([]);
     setChartInfo(null);
     setJourneys([]);
+    setMaxStops(1);
+    setMaxChanges(1);
     let currentErrors = [];
     let processedSchedule = [];
 
@@ -203,21 +207,22 @@ function App() {
         try {
             const parsed = JSON.parse(manualScheduleJson);
             if (parsed.stationList) {
-                // Process schedule to add travel duration for each leg
                 processedSchedule = parsed.stationList.map((stn, index, arr) => {
-                    if (index === 0) {
-                        return { ...stn, travelDuration: '--' };
-                    }
+                    if (index === 0) return { ...stn, travelDuration: '--' };
                     const prevStn = arr[index - 1];
-                    const duration = calculateDuration(
-                        prevStn.departureTime,
-                        prevStn.dayCount,
-                        stn.arrivalTime,
-                        stn.dayCount
-                    );
+                    const duration = calculateDuration(prevStn.departureTime, prevStn.dayCount, stn.arrivalTime, stn.dayCount);
                     return { ...stn, travelDuration: duration };
                 });
                 setScheduleList(processedSchedule);
+
+                const boardingInfo = processedSchedule.find(s => s.stationCode === stationCode);
+                const destinationInfo = processedSchedule.find(s => s.stationCode === destinationStation);
+                if (boardingInfo && destinationInfo) {
+                    const max = parseInt(destinationInfo.stnSerialNumber) - parseInt(boardingInfo.stnSerialNumber) - 1;
+                    setMaxStops(max > 1 ? max : 1);
+                    setMaxChanges(max > 1 ? max : 1);
+                }
+
             } else {
                 currentErrors.push("Manual schedule JSON does not contain 'stationList'.");
             }
@@ -230,7 +235,7 @@ function App() {
     
     if (currentErrors.length > 0) {
         setError(currentErrors.join('\n'));
-        return; // Stop if there's an issue with the schedule JSON
+        return;
     }
 
     // --- Step 2: Fetch berth data in the background ---
@@ -245,20 +250,13 @@ function App() {
              return;
         }
         
-        // Set chart info state from composition response
         setChartInfo({
             chartOneDate: compositionResponse.chartOneDate,
             chartTwoDate: compositionResponse.chartTwoDate,
             remoteStationName: compositionResponse.remoteStationName
         });
         
-        const berthResponse = await fetchVacantBerths(
-            trainNo,
-            stationCode,
-            journeyDate,
-            compositionResponse.remote,
-            compositionResponse.from
-        );
+        const berthResponse = await fetchVacantBerths(trainNo, stationCode, journeyDate, compositionResponse.remote, compositionResponse.from);
 
         if (berthResponse.error) {
             setError(prev => prev ? `${prev}\nBerths: ${berthResponse.error}` : `Berths: ${berthResponse.error}`);
@@ -273,44 +271,31 @@ function App() {
                 const destinationSerialNumber = parseInt(destinationInfo.stnSerialNumber, 10);
                 const boardingSerialNumber = parseInt(boardingInfo.stnSerialNumber, 10);
 
-                // Manipulate and filter berths based on the user's journey
-                const finalBerths = berthResponse.vbd
-                    .map(berth => {
-                        let manipulatedBerth = { ...berth };
-                        const fromStationInfo = processedSchedule.find(s => s.stationCode === manipulatedBerth.from);
-                        const toStationInfo = processedSchedule.find(s => s.stationCode === manipulatedBerth.to);
-
-                        if (!fromStationInfo || !toStationInfo) return null;
-
-                        if (parseInt(fromStationInfo.stnSerialNumber, 10) < boardingSerialNumber) {
-                            manipulatedBerth.from = stationCode;
-                        }
-
-                        if (parseInt(toStationInfo.stnSerialNumber, 10) > destinationSerialNumber) {
-                            manipulatedBerth.to = destinationStation;
-                        }
-                        
-                        return manipulatedBerth;
-                    })
-                    .filter(berth => {
-                        if (!berth) return false;
-                        const fromStationInfo = processedSchedule.find(s => s.stationCode === berth.from);
-                        const toStationInfo = processedSchedule.find(s => s.stationCode === berth.to);
-                        if (!fromStationInfo || !toStationInfo) return false;
-                        const fromSerialNumber = parseInt(fromStationInfo.stnSerialNumber, 10);
-                        const toSerialNumber = parseInt(toStationInfo.stnSerialNumber, 10);
-                        return fromSerialNumber < toSerialNumber && fromSerialNumber < destinationSerialNumber && toSerialNumber > boardingSerialNumber;
-                    })
-                    .map(berth => {
-                        const fromStation = processedSchedule.find(s => s.stationCode === berth.from);
-                        const toStation = processedSchedule.find(s => s.stationCode === berth.to);
-                        const duration = calculateDuration(fromStation.departureTime, fromStation.dayCount, toStation.arrivalTime, toStation.dayCount);
-                        return { ...berth, travelDuration: duration };
-                    });
+                const finalBerths = berthResponse.vbd.map(berth => {
+                    let manipulatedBerth = { ...berth };
+                    const fromStationInfo = processedSchedule.find(s => s.stationCode === manipulatedBerth.from);
+                    const toStationInfo = processedSchedule.find(s => s.stationCode === manipulatedBerth.to);
+                    if (!fromStationInfo || !toStationInfo) return null;
+                    if (parseInt(fromStationInfo.stnSerialNumber, 10) < boardingSerialNumber) manipulatedBerth.from = stationCode;
+                    if (parseInt(toStationInfo.stnSerialNumber, 10) > destinationSerialNumber) manipulatedBerth.to = destinationStation;
+                    return manipulatedBerth;
+                }).filter(berth => {
+                    if (!berth) return false;
+                    const fromStationInfo = processedSchedule.find(s => s.stationCode === berth.from);
+                    const toStationInfo = processedSchedule.find(s => s.stationCode === berth.to);
+                    if (!fromStationInfo || !toStationInfo) return false;
+                    const fromSerialNumber = parseInt(fromStationInfo.stnSerialNumber, 10);
+                    const toSerialNumber = parseInt(toStationInfo.stnSerialNumber, 10);
+                    return fromSerialNumber < toSerialNumber && fromSerialNumber < destinationSerialNumber && toSerialNumber > boardingSerialNumber;
+                }).map(berth => {
+                    const fromStation = processedSchedule.find(s => s.stationCode === berth.from);
+                    const toStation = processedSchedule.find(s => s.stationCode === berth.to);
+                    const duration = calculateDuration(fromStation.departureTime, fromStation.dayCount, toStation.arrivalTime, toStation.dayCount);
+                    return { ...berth, travelDuration: duration };
+                });
 
                 setBerthList(finalBerths);
                 
-                // Find all complete journeys from the processed berths
                 const possibleJourneys = findPossibleJourneys(stationCode, destinationStation, finalBerths);
                 setJourneys(possibleJourneys);
             }
@@ -377,12 +362,9 @@ function App() {
         <div className="mt-10 space-y-8">
           {error && <div className="bg-red-900/50 border border-red-700 text-red-300 p-4 rounded-lg text-center whitespace-pre-line"><p><strong>Error:</strong> {error}</p></div>}
           
-          {/* Chart Info Display */}
           {chartInfo && !isLoading && (
             <div className="bg-gray-800/50 p-4 rounded-xl border border-gray-700 text-center text-sm">
-                <p className="text-gray-300">
-                    <span className="font-semibold text-teal-400">Remote Station:</span> {chartInfo.remoteStationName}
-                </p>
+                <p className="text-gray-300"><span className="font-semibold text-teal-400">Remote Station:</span> {chartInfo.remoteStationName}</p>
                 <div className="mt-2 text-xs text-gray-400">
                     <span><span className="font-semibold">Chart 1:</span> {chartInfo.chartOneDate}</span>
                     {chartInfo.chartTwoDate && <span className="ml-4"><span className="font-semibold">Chart 2:</span> {chartInfo.chartTwoDate}</span>}
@@ -390,72 +372,35 @@ function App() {
             </div>
           )}
 
-          {/* Schedule Display */}
           {scheduleList.length > 0 && 
             <div className="bg-gray-800/50 p-6 rounded-xl border border-gray-700">
               <h2 className="text-2xl font-semibold mb-4 text-teal-300">Train Schedule</h2>
-              <ul className="space-y-3 max-h-96 overflow-y-auto">
-                {scheduleList.map((stn) => (
-                  <li key={stn.stnSerialNumber} className="bg-gray-700 p-4 rounded-lg grid grid-cols-2 md:grid-cols-4 gap-4 items-center text-sm">
-                    <span className="font-medium text-white col-span-2 md:col-span-1">{stn.stationCode} - {stn.stationName}</span>
-                    <span className="text-gray-300">Arrival: {stn.arrivalTime}</span>
-                    <span className="text-gray-300">Departure: {stn.departureTime}</span>
-                    <span className="text-teal-400 text-right">Travel: {stn.travelDuration}</span>
-                  </li>
-                ))}
-              </ul>
+              <ul className="space-y-3 max-h-96 overflow-y-auto">{scheduleList.map((stn) => (<li key={stn.stnSerialNumber} className="bg-gray-700 p-4 rounded-lg grid grid-cols-2 md:grid-cols-4 gap-4 items-center text-sm"><span className="font-medium text-white col-span-2 md:col-span-1">{stn.stationCode} - {stn.stationName}</span><span className="text-gray-300">Arrival: {stn.arrivalTime}</span><span className="text-gray-300">Departure: {stn.departureTime}</span><span className="text-teal-400 text-right">Travel: {stn.travelDuration}</span></li>))}</ul>
             </div>
           }
 
-          {/* Berth Display */}
           {isLoading && <div className="text-center text-gray-400">Fetching vacant berths...</div>}
           {berthList.length > 0 && 
             <div className="bg-gray-800/50 p-6 rounded-xl border border-gray-700">
               <div className="flex justify-between items-center mb-4 flex-wrap gap-y-2">
                 <h2 className="text-2xl font-semibold text-orange-300">Available Berths ({sortedBerths.length})</h2>
-                <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-xs text-gray-400">Sort by:</span>
-                    <SortButton sortKey="coachName">Coach</SortButton>
-                    <SortButton sortKey="berthCode">Type</SortButton>
-                    <SortButton sortKey="from">From</SortButton>
-                    <SortButton sortKey="to">To</SortButton>
-                    <SortButton sortKey="travelDuration">Duration</SortButton>
-                </div>
+                <div className="flex items-center gap-2 flex-wrap"><span className="text-xs text-gray-400">Sort by:</span><SortButton sortKey="coachName">Coach</SortButton><SortButton sortKey="berthCode">Type</SortButton><SortButton sortKey="from">From</SortButton><SortButton sortKey="to">To</SortButton><SortButton sortKey="travelDuration">Duration</SortButton></div>
               </div>
-              <ul className="space-y-3 max-h-96 overflow-y-auto">
-                {sortedBerths.map((item, index) => (
-                  <li key={index} className="bg-gray-700 p-4 rounded-lg grid grid-cols-2 md:grid-cols-4 gap-4 items-center text-sm">
-                    <span className="font-medium text-white">Coach: {item.coachName}</span>
-                    <span className="text-gray-300 text-center">Berth: {item.berthNumber} ({item.berthCode})</span>
-                    <span className="text-xs text-gray-400 bg-gray-800 px-2 py-1 rounded-full justify-self-center">{item.from} → {item.to}</span>
-                    <span className="text-orange-400 text-right">Duration: {item.travelDuration}</span>
-                  </li>
-                ))}
-              </ul>
+              <ul className="space-y-3 max-h-96 overflow-y-auto">{sortedBerths.map((item, index) => (<li key={index} className="bg-gray-700 p-4 rounded-lg grid grid-cols-2 md:grid-cols-4 gap-4 items-center text-sm"><span className="font-medium text-white">Coach: {item.coachName}</span><span className="text-gray-300 text-center">Berth: {item.berthNumber} ({item.berthCode})</span><span className="text-xs text-gray-400 bg-gray-800 px-2 py-1 rounded-full justify-self-center">{item.from} → {item.to}</span><span className="text-orange-400 text-right">Duration: {item.travelDuration}</span></li>))}</ul>
             </div>
           }
 
-          {/* Possible Journeys Display */}
           {journeys.length > 0 && 
             <div className="bg-gray-800/50 p-6 rounded-xl border border-gray-700">
-              <h2 className="text-2xl font-semibold mb-4 text-green-400">Possible Journeys ({journeys.length})</h2>
-              <ul className="space-y-4 max-h-96 overflow-y-auto">
-                {journeys.map((journey, journeyIndex) => (
-                    <li key={journeyIndex} className="bg-gray-700 p-4 rounded-lg">
-                        <p className="text-sm mb-2 font-semibold">Journey Option {journeyIndex + 1}</p>
-                        <div className="flex flex-wrap items-center gap-2">
-                            {journey.map((berth, berthIndex) => (
-                                <React.Fragment key={berthIndex}>
-                                    <span className="text-xs bg-gray-600 px-2 py-1 rounded-md">
-                                        {berth.from} → {berth.to} <span className="text-gray-400">({berth.coachName}-{berth.berthNumber})</span>
-                                    </span>
-                                    {berthIndex < journey.length - 1 && <span className="text-green-400 font-bold">→</span>}
-                                </React.Fragment>
-                            ))}
-                        </div>
-                    </li>
-                ))}
-              </ul>
+              <div className="flex justify-between items-center mb-4 flex-wrap gap-y-2">
+                <h2 className="text-2xl font-semibold text-green-400">Possible Journeys ({filteredJourneys.length})</h2>
+                <div className="flex items-center gap-3 w-full sm:w-auto">
+                    <label htmlFor="max-changes-slider" className="text-sm text-gray-400 whitespace-nowrap">Max Changes:</label>
+                    <input id="max-changes-slider" type="range" min="1" max={maxStops} value={maxChanges} onChange={(e) => setMaxChanges(Number(e.target.value))} className="w-full h-2 bg-gray-600 rounded-lg appearance-none cursor-pointer"/>
+                    <span className="text-sm font-semibold text-white w-6 text-center">{maxChanges}</span>
+                </div>
+              </div>
+              <ul className="space-y-4 max-h-96 overflow-y-auto">{filteredJourneys.map((journey, journeyIndex) => (<li key={journeyIndex} className="bg-gray-700 p-4 rounded-lg"><p className="text-sm mb-2 font-semibold">Journey Option {journeyIndex + 1}</p><div className="flex flex-wrap items-center gap-2">{journey.map((berth, berthIndex) => (<React.Fragment key={berthIndex}><span className="text-xs bg-gray-600 px-2 py-1 rounded-md">{berth.from} → {berth.to} <span className="text-gray-400">({berth.coachName}-{berth.berthNumber})</span></span>{berthIndex < journey.length - 1 && <span className="text-green-400 font-bold">→</span>}</React.Fragment>))}</div></li>))}</ul>
             </div>
           }
         </div>
