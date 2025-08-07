@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 
 // Default schedule JSON data provided by the user
 const defaultScheduleJson = {
@@ -62,6 +62,16 @@ const calculateDuration = (startTime, startDay, endTime, endDay) => {
     return `${hours}h ${minutes}m`;
 };
 
+// --- Helper function to convert duration string "Xh Ym" to total minutes for sorting ---
+const durationToMinutes = (durationStr) => {
+    if (durationStr === '--' || !durationStr) return -1;
+    const hoursMatch = durationStr.match(/(\d+)h/);
+    const minutesMatch = durationStr.match(/(\d+)m/);
+    const hours = hoursMatch ? parseInt(hoursMatch[1], 10) : 0;
+    const minutes = minutesMatch ? parseInt(minutesMatch[1], 10) : 0;
+    return hours * 60 + minutes;
+};
+
 
 // --- Main App Component ---
 function App() {
@@ -78,6 +88,7 @@ function App() {
   const [scheduleList, setScheduleList] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [sortConfig, setSortConfig] = useState({ key: null, direction: 'ascending' });
 
   // --- Helper function to get the current date in YYYY-MM-DD format ---
   const getCurrentDate = () => {
@@ -104,6 +115,41 @@ function App() {
     const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
     return response.json();
   };
+  
+  // --- Sorting Logic ---
+  const sortedBerths = useMemo(() => {
+    let sortableItems = [...berthList];
+    if (sortConfig.key !== null) {
+        sortableItems.sort((a, b) => {
+            let aValue = a[sortConfig.key];
+            let bValue = b[sortConfig.key];
+
+            // Handle numeric or special case sorting
+            if (sortConfig.key === 'travelDuration') {
+                aValue = durationToMinutes(a.travelDuration);
+                bValue = durationToMinutes(b.travelDuration);
+            }
+
+            if (aValue < bValue) {
+                return sortConfig.direction === 'ascending' ? -1 : 1;
+            }
+            if (aValue > bValue) {
+                return sortConfig.direction === 'ascending' ? 1 : -1;
+            }
+            return 0;
+        });
+    }
+    return sortableItems;
+  }, [berthList, sortConfig]);
+
+  const requestSort = (key) => {
+    let direction = 'ascending';
+    if (sortConfig.key === key && sortConfig.direction === 'ascending') {
+        direction = 'descending';
+    }
+    setSortConfig({ key, direction });
+  };
+
 
   // --- Event Handler for Form Submission ---
   const handleSubmit = async (event) => {
@@ -211,6 +257,19 @@ function App() {
     }
   };
 
+  const SortButton = ({ sortKey, children }) => {
+    const isActive = sortConfig.key === sortKey;
+    const directionIcon = sortConfig.direction === 'ascending' ? '▲' : '▼';
+    return (
+        <button 
+            onClick={() => requestSort(sortKey)} 
+            className={`px-3 py-1 text-xs rounded-md transition-colors ${isActive ? 'bg-orange-600 text-white' : 'bg-gray-600 hover:bg-gray-500'}`}
+        >
+            {children} {isActive && <span className="ml-1">{directionIcon}</span>}
+        </button>
+    );
+  };
+
   return (
     <div className="bg-gray-900 min-h-screen flex items-start justify-center font-sans text-white p-4 pt-10">
       <div className="w-full max-w-4xl mx-auto">
@@ -273,9 +332,18 @@ function App() {
           {isLoading && <div className="text-center text-gray-400">Fetching vacant berths...</div>}
           {berthList.length > 0 && 
             <div className="bg-gray-800/50 p-6 rounded-xl border border-gray-700">
-              <h2 className="text-2xl font-semibold mb-4 text-orange-300">Available Berths</h2>
+              <div className="flex justify-between items-center mb-4">
+                <h2 className="text-2xl font-semibold text-orange-300">Available Berths</h2>
+                <div className="flex items-center gap-2">
+                    <span className="text-xs text-gray-400">Sort by:</span>
+                    <SortButton sortKey="coachName">Coach</SortButton>
+                    <SortButton sortKey="berthCode">Type</SortButton>
+                    <SortButton sortKey="from">From</SortButton>
+                    <SortButton sortKey="travelDuration">Duration</SortButton>
+                </div>
+              </div>
               <ul className="space-y-3 max-h-96 overflow-y-auto">
-                {berthList.map((item, index) => (
+                {sortedBerths.map((item, index) => (
                   <li key={index} className="bg-gray-700 p-4 rounded-lg grid grid-cols-2 md:grid-cols-4 gap-4 items-center text-sm">
                     <span className="font-medium text-white">Coach: {item.coachName}</span>
                     <span className="text-gray-300 text-center">Berth: {item.berthNumber} ({item.berthCode})</span>
