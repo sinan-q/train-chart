@@ -99,15 +99,27 @@ function App() {
     return `${year}-${month}-${day}`;
   };
 
-  // --- API Fetch Function for Berths ---
-  const fetchVacantBerths = async (trainNumber, station, journeyDate) => {
+  // --- API Fetch Functions ---
+  const fetchTrainComposition = async (trainNumber, journeyDate, boardingStn) => {
+    const url = 'https://www.irctc.co.in/online-charts/api/trainComposition';
+    const headers = { "Content-Type": "application/json" };
+    const body = {
+        trainNo: trainNumber,
+        jDate: journeyDate,
+        boardingStation: boardingStn
+    };
+    const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+    return response.json();
+  };
+
+  const fetchVacantBerths = async (trainNumber, boardingStn, journeyDate, remoteStn, sourceStn) => {
     const url = 'https://www.irctc.co.in/online-charts/api/vacantBerth';
     const headers = { "Content-Type": "application/json" };
     const body = {
       trainNo: trainNumber,
-      boardingStation: station,
-      remoteStation: station,
-      trainSourceStation: station,
+      boardingStation: boardingStn,
+      remoteStation: remoteStn,
+      trainSourceStation: sourceStn,
       jDate: journeyDate,
       cls: "SL",
       chartType: 1
@@ -201,7 +213,21 @@ function App() {
     setIsLoading(true);
     try {
         const journeyDate = getCurrentDate();
-        const berthResponse = await fetchVacantBerths(trainNo, stationCode, journeyDate);
+        const compositionResponse = await fetchTrainComposition(trainNo, journeyDate, stationCode);
+
+        if (compositionResponse.error || !compositionResponse.remote || !compositionResponse.from) {
+             setError(prev => (prev ? prev + '\n' : '') + `Could not get train composition: ${compositionResponse.error || 'Missing data'}`);
+             setIsLoading(false);
+             return;
+        }
+        
+        const berthResponse = await fetchVacantBerths(
+            trainNo,
+            stationCode,
+            journeyDate,
+            compositionResponse.remote,
+            compositionResponse.from
+        );
 
         if (berthResponse.error) {
             setError(prev => prev ? `${prev}\nBerths: ${berthResponse.error}` : `Berths: ${berthResponse.error}`);
@@ -251,7 +277,7 @@ function App() {
                         const toSerialNumber = parseInt(toStationInfo.stnSerialNumber, 10);
                         
                         // The journey must be valid (from < to) and relevant to the user's selection.
-                        // The start must be before the destination, and the end must be after the boarding station.
+                        // The start must be before the destination, and the end must be after or at the boarding station.
                         return fromSerialNumber < toSerialNumber && fromSerialNumber < destinationSerialNumber && toSerialNumber > boardingSerialNumber;
                     })
                     .map(berth => {
@@ -313,7 +339,7 @@ function App() {
               </div>
               <div>
                 <label htmlFor="station-code" className="block mb-2 text-sm font-medium text-gray-300">Boarding Station</label>
-                <input type="text" id="station-code" value={stationCode} onChange={(e) => setStationCode(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500" placeholder="For Berth API" />
+                <input type="text" id="station-code" value={stationCode} onChange={(e) => setStationCode(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-ne focus:ring-2 focus:ring-orange-500" placeholder="For Berth API" />
               </div>
                <div>
                 <label htmlFor="dest-station" className="block mb-2 text-sm font-medium text-gray-300">Destination</label>
