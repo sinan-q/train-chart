@@ -332,13 +332,14 @@ function App() {
           {isLoading && <div className="text-center text-gray-400">Fetching vacant berths...</div>}
           {berthList.length > 0 && 
             <div className="bg-gray-800/50 p-6 rounded-xl border border-gray-700">
-              <div className="flex justify-between items-center mb-4">
+              <div className="flex justify-between items-center mb-4 flex-wrap gap-y-2">
                 <h2 className="text-2xl font-semibold text-orange-300">Available Berths</h2>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                     <span className="text-xs text-gray-400">Sort by:</span>
                     <SortButton sortKey="coachName">Coach</SortButton>
                     <SortButton sortKey="berthCode">Type</SortButton>
                     <SortButton sortKey="from">From</SortButton>
+                    <SortButton sortKey="to">To</SortButton>
                     <SortButton sortKey="travelDuration">Duration</SortButton>
                 </div>
               </div>
