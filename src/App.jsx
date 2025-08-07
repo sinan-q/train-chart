@@ -72,7 +72,6 @@ const durationToMinutes = (durationStr) => {
     return hours * 60 + minutes;
 };
 
-
 // --- Main App Component ---
 function App() {
   // State for the API input fields
@@ -422,12 +421,25 @@ function App() {
               <ul className="space-y-2 max-h-96 overflow-y-auto">
                 {Object.entries(groupedAndFilteredJourneys).map(([pathKey, journeyGroup], groupIndex) => {
                     const isExpanded = expandedPathKey === pathKey;
+                    const journeyExample = journeyGroup[0];
                     return (
                     <li key={groupIndex} className="bg-gray-700 rounded-lg">
                         <button onClick={() => handlePathToggle(pathKey)} className="w-full p-4 flex justify-between items-center text-left">
-                            <p className="text-sm font-semibold">
-                                Path Option {groupIndex + 1}: <span className="text-xs font-normal bg-gray-600 px-2 py-1 rounded-md">{pathKey.replaceAll('→', ' → ')}</span>
-                            </p>
+                            <div>
+                                <p className="text-sm font-semibold">Path Option {groupIndex + 1}</p>
+                                <div className="flex flex-wrap items-center gap-x-2 mt-2 text-xs">
+                                    <span className="font-semibold bg-gray-600 px-2 py-1 rounded-md">{journeyExample[0].from}</span>
+                                    {journeyExample.map((berth, index) => (
+                                        <React.Fragment key={index}>
+                                            <div className="flex flex-col items-center">
+                                                <span className="text-green-300 text-[10px]">{berth.travelDuration}</span>
+                                                <span className="text-white font-bold text-sm">→</span>
+                                            </div>
+                                            <span className="font-semibold bg-gray-600 px-2 py-1 rounded-md">{berth.to}</span>
+                                        </React.Fragment>
+                                    ))}
+                                </div>
+                            </div>
                             <div className="flex items-center">
                                 <p className="text-xs text-gray-400 mr-3">{journeyGroup.length} combination(s)</p>
                                 <span className={`transform transition-transform duration-200 ${isExpanded ? 'rotate-90' : ''}`}>▶</span>
