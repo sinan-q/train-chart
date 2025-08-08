@@ -1,49 +1,24 @@
 import React, { useState, useMemo } from 'react';
 
-// Default schedule JSON data provided by the user
-const defaultScheduleJson = {
-  "trainNumber": "16527",
-  "trainName": "YPR KANNUR EXP",
-  "stationFrom": "YPR",
-  "stationTo": "CAN",
-  "trainOwner": "0",
-  "trainRunsOnMon": "Y",
-  "trainRunsOnTue": "Y",
-  "trainRunsOnWed": "Y",
-  "trainRunsOnThu": "Y",
-  "trainRunsOnFri": "Y",
-  "trainRunsOnSat": "Y",
-  "trainRunsOnSun": "Y",
-  "timeStamp": "2025-08-07T20:27:45.512",
-  "duration": "0",
-  "stationList": [
-    { "stationCode": "YPR", "stationName": "YESVANTPUR JN", "arrivalTime": "--", "departureTime": "20:00", "routeNumber": "1", "haltTime": "--", "distance": "0", "dayCount": "1", "stnSerialNumber": "1", "boardingDisabled": "false" },
-    { "stationCode": "BAND", "stationName": "BANASWADI", "arrivalTime": "20:23", "departureTime": "20:25", "routeNumber": "1", "haltTime": "02:00", "distance": "15", "dayCount": "1", "stnSerialNumber": "2", "boardingDisabled": "false" },
-    { "stationCode": "CRLM", "stationName": "CARMELARAM", "arrivalTime": "20:41", "departureTime": "20:42", "routeNumber": "1", "haltTime": "01:00", "distance": "32", "dayCount": "1", "stnSerialNumber": "3", "boardingDisabled": "false" },
-    { "stationCode": "HSRA", "stationName": "HOSUR", "arrivalTime": "21:10", "departureTime": "21:12", "routeNumber": "1", "haltTime": "02:00", "distance": "67", "dayCount": "1", "stnSerialNumber": "4", "boardingDisabled": "false" },
-    { "stationCode": "DPJ", "stationName": "DHARMAPURI", "arrivalTime": "22:41", "departureTime": "22:42", "routeNumber": "1", "haltTime": "01:00", "distance": "159", "dayCount": "1", "stnSerialNumber": "5", "boardingDisabled": "false" },
-    { "stationCode": "SA", "stationName": "SALEM JN", "arrivalTime": "00:32", "departureTime": "00:35", "routeNumber": "1", "haltTime": "03:00", "distance": "225", "dayCount": "2", "stnSerialNumber": "6", "boardingDisabled": "false" },
-    { "stationCode": "ED", "stationName": "ERODE JN", "arrivalTime": "01:30", "departureTime": "01:35", "routeNumber": "1", "haltTime": "05:00", "distance": "288", "dayCount": "2", "stnSerialNumber": "7", "boardingDisabled": "false" },
-    { "stationCode": "TUP", "stationName": "TIRUPPUR", "arrivalTime": "02:18", "departureTime": "02:20", "routeNumber": "1", "haltTime": "02:00", "distance": "338", "dayCount": "2", "stnSerialNumber": "8", "boardingDisabled": "false" },
-    { "stationCode": "CBE", "stationName": "COIMBATORE JN", "arrivalTime": "03:27", "departureTime": "03:30", "routeNumber": "1", "haltTime": "03:00", "distance": "388", "dayCount": "2", "stnSerialNumber": "10", "boardingDisabled": "false" },
-    { "stationCode": "PGT", "stationName": "PALAKKAD JN", "arrivalTime": "04:50", "departureTime": "04:55", "routeNumber": "1", "haltTime": "05:00", "distance": "443", "dayCount": "2", "stnSerialNumber": "11", "boardingDisabled": "false" },
-    { "stationCode": "SRR", "stationName": "SHORANUR JN", "arrivalTime": "05:55", "departureTime": "06:00", "routeNumber": "1", "haltTime": "05:00", "distance": "487", "dayCount": "2", "stnSerialNumber": "12", "boardingDisabled": "false" },
-    { "stationCode": "KTU", "stationName": "KUTTIPPURAM", "arrivalTime": "06:29", "departureTime": "06:30", "routeNumber": "1", "haltTime": "01:00", "distance": "517", "dayCount": "2", "stnSerialNumber": "13", "boardingDisabled": "false" },
-    { "stationCode": "TIR", "stationName": "TIRUR", "arrivalTime": "06:48", "departureTime": "06:50", "routeNumber": "1", "haltTime": "02:00", "distance": "532", "dayCount": "2", "stnSerialNumber": "14", "boardingDisabled": "false" },
-    { "stationCode": "PGI", "stationName": "PARPANANGADI", "arrivalTime": "07:09", "departureTime": "07:10", "routeNumber": "1", "haltTime": "01:00", "distance": "548", "dayCount": "2", "stnSerialNumber": "15", "boardingDisabled": "false" },
-    { "stationCode": "CLT", "stationName": "KOZHIKKODE", "arrivalTime": "07:37", "departureTime": "07:40", "routeNumber": "1", "haltTime": "03:00", "distance": "573", "dayCount": "2", "stnSerialNumber": "16", "boardingDisabled": "false" },
-    { "stationCode": "QLD", "stationName": "QUILANDI", "arrivalTime": "07:59", "departureTime": "08:00", "routeNumber": "1", "haltTime": "01:00", "distance": "597", "dayCount": "2", "stnSerialNumber": "17", "boardingDisabled": "false" },
-    { "stationCode": "BDJ", "stationName": "VADAKARA", "arrivalTime": "08:19", "departureTime": "08:20", "routeNumber": "1", "haltTime": "01:00", "distance": "619", "dayCount": "2", "stnSerialNumber": "18", "boardingDisabled": "false" },
-    { "stationCode": "TLY", "stationName": "THALASSERY", "arrivalTime": "08:43", "departureTime": "08:45", "routeNumber": "1", "haltTime": "02:00", "distance": "641", "dayCount": "2", "stnSerialNumber": "19", "boardingDisabled": "false" },
-    { "stationCode": "CAN", "stationName": "KANNUR", "arrivalTime": "09:45", "departureTime": "--", "routeNumber": "1", "haltTime": "--", "distance": "662", "dayCount": "2", "stnSerialNumber": "20", "boardingDisabled": "false" }
-  ]
-};
-
 // --- Helper function to calculate duration between two times, considering day changes ---
 const calculateDuration = (startTime, startDay, endTime, endDay) => {
     const timeToMinutes = (timeStr, day) => {
         if (timeStr === '--' || !timeStr) return null;
-        const [hours, minutes] = timeStr.split(':').map(Number);
+        
+        // Sanitize input to handle both string/number and different separators (':' or '.')
+        const sanitizedTimeStr = String(timeStr).replace('.', ':');
+        let [hoursStr, minutesStr] = sanitizedTimeStr.split(':');
+        
+        let hours = Math.floor(parseFloat(hoursStr));
+        let minutes = Math.round(parseFloat(minutesStr));
+
+        if (isNaN(minutes)) {
+            minutes = 0;
+        }
+        if (isNaN(hours)) {
+            return null;
+        }
+    
         return (parseInt(day, 10) - 1) * 24 * 60 + hours * 60 + minutes;
     };
     const startMinutes = timeToMinutes(startTime, startDay);
@@ -69,11 +44,34 @@ const durationToMinutes = (durationStr) => {
 // --- Helper function to format time to AM/PM ---
 const formatTimeAMPM = (timeStr) => {
     if (timeStr === '--' || !timeStr) return '--';
-    const [hours, minutes] = timeStr.split(':').map(Number);
+
+    // Sanitize input to handle both string/number and different separators (':' or '.')
+    const sanitizedTimeStr = String(timeStr).replace('.', ':');
+    
+    let [hoursStr, minutesStr] = sanitizedTimeStr.split(':');
+    
+    // Use parseFloat and then floor/round to handle potential float values correctly
+    let hours = Math.floor(parseFloat(hoursStr));
+    let minutes = Math.round(parseFloat(minutesStr));
+
+    // If minutes are not a number after parsing (e.g., input was just "20"), default to 0
+    if (isNaN(minutes)) {
+        minutes = 0;
+    }
+
+    if (isNaN(hours)) {
+        return '--'; // Return '--' if hours parsing fails
+    }
+    
     const ampm = hours >= 12 ? 'PM' : 'AM';
-    const formattedHours = hours % 12 || 12;
+    let formattedHours = hours % 12;
+    if (formattedHours === 0) {
+        formattedHours = 12; // For 12 PM (noon) and 12 AM (midnight)
+    }
+    
     return `${String(formattedHours).padStart(2, '0')}:${String(minutes).padStart(2, '0')} ${ampm}`;
 };
+
 
 const formatDateTimeAMPM = (dateTimeStr) => {
     if (!dateTimeStr) return '--';
@@ -102,9 +100,6 @@ function App() {
   const [stationCode, setStationCode] = useState('YPR');
   const [destinationStation, setDestinationStation] = useState('KTU');
   const [journeyDate, setJourneyDate] = useState(getTodaysDateString());
-  
-  // State for the manual JSON input for the schedule
-  const [manualScheduleJson, setManualScheduleJson] = useState(JSON.stringify(defaultScheduleJson, null, 2));
 
   // State for API responses and loading status
   const [berthList, setBerthList] = useState([]);
@@ -119,7 +114,7 @@ function App() {
   const [expandedPathKey, setExpandedPathKey] = useState(null);
 
   // --- API Fetch Functions with Timeout ---
-  const fetchWithTimeout = (url, options, timeout = 10000) => {
+  const fetchWithTimeout = (url, options, timeout = 10000, isText = false) => {
     const controller = new AbortController();
     const signal = controller.signal;
     const timeoutId = setTimeout(() => controller.abort(), timeout);
@@ -127,7 +122,8 @@ function App() {
     return fetch(url, { ...options, signal })
         .then(response => {
             clearTimeout(timeoutId);
-            return response.json();
+            if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
+            return isText ? response.text() : response.json();
         })
         .catch(err => {
             clearTimeout(timeoutId);
@@ -138,23 +134,55 @@ function App() {
         });
   };
 
+  const fetchTrainScheduleFromErail = async (trainNumber) => {
+    // Step 1: Get train details including the internal train_id from erail
+    const trainDetailsUrl = `https://erail.in/rail/getTrains.aspx?TrainNo=${trainNumber}&DataSource=0&Language=0&Cache=true`;
+    const responseText = await fetchWithTimeout(trainDetailsUrl, {}, 5000, true);
+
+    // Step 2: Parse the response using the provided CheckTrain logic
+    const parts = responseText.split("~~~~~~~~");
+    if (parts[0].includes("Train not found") || parts[0].includes("Please try again")) {
+        throw new Error(parts[0].replaceAll("~", ""));
+    }
+    
+    const detailsPart = parts[1].split("~").filter(el => el !== "");
+    const trainId = detailsPart[12];
+    if (!trainId) {
+        throw new Error("Could not parse train_id from erail.in response.");
+    }
+
+    // Step 3: Get the route using the extracted train ID
+    const routeUrl = `https://erail.in/data.aspx?Action=TRAINROUTE&Password=2012&Data1=${trainId}&Data2=0&Cache=true`;
+    const routeResponseText = await fetchWithTimeout(routeUrl, {}, 5000, true);
+    
+    // Step 4: Parse the custom route string and map to our format
+    const stationsData = routeResponseText.split("~^");
+    const stationList = stationsData.map((stationStr, index) => {
+        const parts = stationStr.split("~").filter(Boolean);
+        if (parts.length < 8) return null;
+        return {
+            stnSerialNumber: (index + 1).toString(),
+            stationCode: parts[1],
+            stationName: parts[2],
+            arrivalTime: parts[3],
+            departureTime: parts[4],
+            distance: parts[6],
+            dayCount: parts[7],
+        };
+    }).filter(Boolean);
+
+    return { stationList };
+  };
+
   const fetchTrainComposition = (trainNumber, jDate, boardingStn) => {
     const url = 'https://www.irctc.co.in/online-charts/api/trainComposition';
-    const options = {
-        method: 'POST',
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ trainNo: trainNumber, jDate, boardingStation: boardingStn })
-    };
+    const options = { method: 'POST', headers: { "Content-Type": "application/json" }, body: JSON.stringify({ trainNo: trainNumber, jDate, boardingStation: boardingStn }) };
     return fetchWithTimeout(url, options);
   };
 
   const fetchVacantBerths = (trainNumber, boardingStn, jDate, remoteStn, sourceStn) => {
     const url = 'https://www.irctc.co.in/online-charts/api/vacantBerth';
-    const options = {
-        method: 'POST',
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ trainNo: trainNumber, boardingStation: boardingStn, remoteStation: remoteStn, trainSourceStation: sourceStn, jDate, cls: "SL", chartType: 1 })
-    };
+    const options = { method: 'POST', headers: { "Content-Type": "application/json" }, body: JSON.stringify({ trainNo: trainNumber, boardingStation: boardingStn, remoteStation: remoteStn, trainSourceStation: sourceStn, jDate, cls: "SL", chartType: 1 }) };
     return fetchWithTimeout(url, options);
   };
   
@@ -218,40 +246,42 @@ function App() {
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError(null); setBerthList([]); setScheduleList([]); setChartInfo(null); setAllJourneys([]); setExpandedPathKey(null); setMaxStops(1); setMaxChanges(1);
-    let currentErrors = []; let processedSchedule = [];
-
-    if (manualScheduleJson.trim()) {
-        try {
-            const parsed = JSON.parse(manualScheduleJson);
-            if (parsed.stationList) {
-                processedSchedule = parsed.stationList.map((stn, index, arr) => {
-                    if (index === 0) return { ...stn, travelDuration: '--' };
-                    const prevStn = arr[index - 1];
-                    const duration = calculateDuration(prevStn.departureTime, prevStn.dayCount, stn.arrivalTime, stn.dayCount);
-                    return { ...stn, travelDuration: duration };
-                });
-                setScheduleList(processedSchedule);
-                const boardingInfo = processedSchedule.find(s => s.stationCode === stationCode);
-                const destinationInfo = processedSchedule.find(s => s.stationCode === destinationStation);
-                if (boardingInfo && destinationInfo) {
-                    const max = parseInt(destinationInfo.stnSerialNumber) - parseInt(boardingInfo.stnSerialNumber);
-                    setMaxStops(max > 1 ? max : 1); setMaxChanges(max > 1 ? max : 1);
-                }
-            } else { currentErrors.push("Manual schedule JSON does not contain 'stationList'."); }
-        } catch (e) { currentErrors.push(`Invalid Schedule JSON: ${e.message}`); }
-    } else { currentErrors.push("Schedule JSON cannot be empty."); }
-    
-    if (currentErrors.length > 0) { setError(currentErrors.join('\n')); return; }
-
     setIsLoading(true);
+    
+    let processedSchedule = [];
+
     try {
+        // --- Step 1: Fetch and process schedule from erail.in ---
+        const scheduleData = await fetchTrainScheduleFromErail(trainNo);
+        if (scheduleData.stationList && scheduleData.stationList.length > 0) {
+            processedSchedule = scheduleData.stationList.map((stn, index, arr) => {
+                if (index === 0) return { ...stn, travelDuration: '--' };
+                const prevStn = arr[index - 1];
+                const duration = calculateDuration(prevStn.departureTime, prevStn.dayCount, stn.arrivalTime, stn.dayCount);
+                return { ...stn, travelDuration: duration };
+            });
+            setScheduleList(processedSchedule);
+
+            const boardingInfo = processedSchedule.find(s => s.stationCode === stationCode);
+            const destinationInfo = processedSchedule.find(s => s.stationCode === destinationStation);
+            if (boardingInfo && destinationInfo) {
+                const max = parseInt(destinationInfo.stnSerialNumber) - parseInt(boardingInfo.stnSerialNumber);
+                setMaxStops(max > 1 ? max : 1); setMaxChanges(max > 1 ? max : 1);
+            }
+        } else {
+            throw new Error("Could not fetch or parse train schedule.");
+        }
+
+        // --- Step 2: Fetch composition and then berths ---
         const compositionResponse = await fetchTrainComposition(trainNo, journeyDate, stationCode);
         if (compositionResponse.error || !compositionResponse.remote || !compositionResponse.from) {
-             setError(prev => (prev ? prev + '\n' : '') + `Could not get train composition: ${compositionResponse.error || 'Missing data'}`); setIsLoading(false); return;
+             throw new Error(`Could not get train composition: ${compositionResponse.error || 'Missing data'}`);
         }
         setChartInfo({ chartOneDate: compositionResponse.chartOneDate, chartTwoDate: compositionResponse.chartTwoDate, remoteStationName: compositionResponse.remote });
+        
         const berthResponse = await fetchVacantBerths(trainNo, stationCode, journeyDate, compositionResponse.remote, compositionResponse.from);
-        if (berthResponse.error) { setError(prev => prev ? `${prev}\nBerths: ${berthResponse.error}` : `Berths: ${berthResponse.error}`);
+        if (berthResponse.error) {
+            setError(prev => prev ? `${prev}\nBerths: ${berthResponse.error}` : `Berths: ${berthResponse.error}`);
         } else if (berthResponse.vbd) {
             const destinationInfo = processedSchedule.find(s => s.stationCode === destinationStation);
             const boardingInfo = processedSchedule.find(s => s.stationCode === stationCode);
@@ -286,8 +316,11 @@ function App() {
                 setAllJourneys(findPossibleJourneys(stationCode, destinationStation, finalBerths));
             }
         }
-    } catch (err) { setError(prev => prev ? `${prev}\nBerth Fetch Failed: ${err.message}` : `Berth Fetch Failed: Check console. ${err.message}`);
-    } finally { setIsLoading(false); }
+    } catch (err) {
+        setError(err.message);
+    } finally {
+        setIsLoading(false);
+    }
   };
 
   const SortButton = ({ sortKey, children }) => {
@@ -331,13 +364,9 @@ function App() {
                 <label htmlFor="dest-station" className="block mb-2 text-sm font-medium text-gray-300">Destination</label>
                 <input type="text" id="dest-station" value={destinationStation} onChange={(e) => setDestinationStation(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"/>
               </div>
-              <div className="lg:col-span-4">
-                 <label htmlFor="manual-schedule-json" className="block mb-2 text-sm font-medium text-gray-300">Schedule JSON</label>
-                 <textarea id="manual-schedule-json" rows="5" value={manualScheduleJson} onChange={(e) => setManualScheduleJson(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 font-mono text-xs"></textarea>
-              </div>
             </div>
             <button type="submit" disabled={isLoading} className="w-full mt-6 bg-gradient-to-r from-orange-600 to-teal-600 hover:from-orange-700 hover:to-teal-700 text-white font-bold py-3 px-4 rounded-lg transition-all duration-300 ease-in-out transform hover:scale-105 disabled:from-gray-500 disabled:to-gray-600 disabled:cursor-not-allowed">
-              {isLoading ? 'Finding Berths...' : 'Plan My Journey'}
+              {isLoading ? 'Planning Journey...' : 'Plan My Journey'}
             </button>
           </form>
         </div>
@@ -362,7 +391,9 @@ function App() {
             </div>
           }
 
-          {isLoading && <div className="text-center text-gray-400">Fetching vacant berths...</div>}
+          {isLoading && !scheduleList.length && <div className="text-center text-gray-400">Fetching schedule and vacant berths...</div>}
+          {isLoading && scheduleList.length > 0 && <div className="text-center text-gray-400">Fetching vacant berths...</div>}
+
           {berthList.length > 0 && 
             <div className="bg-gray-800/50 p-6 rounded-xl border border-gray-700">
               <div className="flex justify-between items-center mb-4 flex-wrap gap-y-2">
