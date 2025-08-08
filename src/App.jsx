@@ -41,24 +41,18 @@ const defaultScheduleJson = {
 
 // --- Helper function to calculate duration between two times, considering day changes ---
 const calculateDuration = (startTime, startDay, endTime, endDay) => {
-    // Helper to convert HH:MM time string and day count to total minutes from day 1, 00:00
     const timeToMinutes = (timeStr, day) => {
         if (timeStr === '--' || !timeStr) return null;
         const [hours, minutes] = timeStr.split(':').map(Number);
         return (parseInt(day, 10) - 1) * 24 * 60 + hours * 60 + minutes;
     };
-
     const startMinutes = timeToMinutes(startTime, startDay);
     const endMinutes = timeToMinutes(endTime, endDay);
-
     if (startMinutes === null || endMinutes === null) return '--';
-
     const diffMinutes = endMinutes - startMinutes;
-    if (diffMinutes < 0) return '--'; // Should not happen with correct day counts
-
+    if (diffMinutes < 0) return '--';
     const hours = Math.floor(diffMinutes / 60);
     const minutes = diffMinutes % 60;
-
     return `${hours}h ${minutes}m`;
 };
 
@@ -77,7 +71,7 @@ const formatTimeAMPM = (timeStr) => {
     if (timeStr === '--' || !timeStr) return '--';
     const [hours, minutes] = timeStr.split(':').map(Number);
     const ampm = hours >= 12 ? 'PM' : 'AM';
-    const formattedHours = hours % 12 || 12; // Convert 0 to 12
+    const formattedHours = hours % 12 || 12;
     return `${String(formattedHours).padStart(2, '0')}:${String(minutes).padStart(2, '0')} ${ampm}`;
 };
 
@@ -85,16 +79,19 @@ const formatDateTimeAMPM = (dateTimeStr) => {
     if (!dateTimeStr) return '--';
     try {
         const date = new Date(dateTimeStr);
-        return date.toLocaleString('en-US', {
-            month: 'short',
-            day: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-            hour12: true,
-        });
+        return date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true });
     } catch (e) {
-        return dateTimeStr; // Fallback to original string if format is unexpected
+        return dateTimeStr;
     }
+};
+
+// --- Helper to get today's date in YYYY-MM-DD format ---
+const getTodaysDateString = () => {
+    const today = new Date();
+    const year = today.getFullYear();
+    const month = String(today.getMonth() + 1).padStart(2, '0');
+    const day = String(today.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
 };
 
 
@@ -104,8 +101,9 @@ function App() {
   const [trainNo, setTrainNo] = useState('16527');
   const [stationCode, setStationCode] = useState('YPR');
   const [destinationStation, setDestinationStation] = useState('KTU');
+  const [journeyDate, setJourneyDate] = useState(getTodaysDateString());
   
-  // State for the manual JSON input for the schedule, with the default value
+  // State for the manual JSON input for the schedule
   const [manualScheduleJson, setManualScheduleJson] = useState(JSON.stringify(defaultScheduleJson, null, 2));
 
   // State for API responses and loading status
@@ -120,42 +118,44 @@ function App() {
   const [maxStops, setMaxStops] = useState(1);
   const [expandedPathKey, setExpandedPathKey] = useState(null);
 
-  // --- Helper function to get the current date in YYYY-MM-DD format ---
-  const getCurrentDate = () => {
-    const today = new Date();
-    const year = today.getFullYear();
-    const month = String(today.getMonth() + 1).padStart(2, '0');
-    const day = String(today.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
+  // --- API Fetch Functions with Timeout ---
+  const fetchWithTimeout = (url, options, timeout = 10000) => {
+    const controller = new AbortController();
+    const signal = controller.signal;
+    const timeoutId = setTimeout(() => controller.abort(), timeout);
+
+    return fetch(url, { ...options, signal })
+        .then(response => {
+            clearTimeout(timeoutId);
+            return response.json();
+        })
+        .catch(err => {
+            clearTimeout(timeoutId);
+            if (err.name === 'AbortError') {
+                throw new Error('API request timed out.');
+            }
+            throw err;
+        });
   };
 
-  // --- API Fetch Functions ---
-  const fetchTrainComposition = async (trainNumber, journeyDate, boardingStn) => {
+  const fetchTrainComposition = (trainNumber, jDate, boardingStn) => {
     const url = 'https://www.irctc.co.in/online-charts/api/trainComposition';
-    const headers = { "Content-Type": "application/json" };
-    const body = {
-        trainNo: trainNumber,
-        jDate: journeyDate,
-        boardingStation: boardingStn
+    const options = {
+        method: 'POST',
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ trainNo: trainNumber, jDate, boardingStation: boardingStn })
     };
-    const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
-    return response.json();
+    return fetchWithTimeout(url, options);
   };
 
-  const fetchVacantBerths = async (trainNumber, boardingStn, journeyDate, remoteStn, sourceStn) => {
+  const fetchVacantBerths = (trainNumber, boardingStn, jDate, remoteStn, sourceStn) => {
     const url = 'https://www.irctc.co.in/online-charts/api/vacantBerth';
-    const headers = { "Content-Type": "application/json" };
-    const body = {
-      trainNo: trainNumber,
-      boardingStation: boardingStn,
-      remoteStation: remoteStn,
-      trainSourceStation: sourceStn,
-      jDate: journeyDate,
-      cls: "SL",
-      chartType: 1
+    const options = {
+        method: 'POST',
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ trainNo: trainNumber, boardingStation: boardingStn, remoteStation: remoteStn, trainSourceStation: sourceStn, jDate, cls: "SL", chartType: 1 })
     };
-    const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
-    return response.json();
+    return fetchWithTimeout(url, options);
   };
   
   // --- Sorting Logic ---
@@ -165,12 +165,10 @@ function App() {
         sortableItems.sort((a, b) => {
             let aValue = a[sortConfig.key];
             let bValue = b[sortConfig.key];
-
             if (sortConfig.key === 'travelDuration') {
                 aValue = durationToMinutes(a.travelDuration);
                 bValue = durationToMinutes(b.travelDuration);
             }
-
             if (aValue < bValue) return sortConfig.direction === 'ascending' ? -1 : 1;
             if (aValue > bValue) return sortConfig.direction === 'ascending' ? 1 : -1;
             return 0;
@@ -190,15 +188,11 @@ function App() {
   // --- Pathfinding logic to find all possible journeys ---
   const findPossibleJourneys = (startStation, endStation, availableBerths) => {
     const findPathsRecursive = (currentStation, currentPath) => {
-      if (currentStation === endStation) {
-        return [currentPath];
-      }
-
+      if (currentStation === endStation) return [currentPath];
       const nextSteps = availableBerths.filter(berth => berth.from === currentStation);
       let allPaths = [];
-
       for (const nextBerth of nextSteps) {
-        if (currentPath.find(p => p.berthNumber === nextBerth.berthNumber && p.coachName === nextBerth.coachName)) continue; // Avoid using the same berth twice
+        if (currentPath.find(p => p.berthNumber === nextBerth.berthNumber && p.coachName === nextBerth.coachName)) continue;
         const paths = findPathsRecursive(nextBerth.to, [...currentPath, nextBerth]);
         allPaths.push(...paths);
       }
@@ -210,18 +204,12 @@ function App() {
   // --- Filter and Group journeys based on the slider for rendering ---
   const groupedAndFilteredJourneys = useMemo(() => {
     const filtered = allJourneys.filter(journey => journey.length <= maxChanges);
-
     const grouped = filtered.reduce((acc, journey) => {
-      // Create a key for the path, e.g., "YPR→SA→KTU"
       const pathKey = journey[0].from + '→' + journey.map(b => b.to).join('→');
-      
-      if (!acc[pathKey]) {
-        acc[pathKey] = [];
-      }
+      if (!acc[pathKey]) acc[pathKey] = [];
       acc[pathKey].push(journey);
       return acc;
     }, {});
-
     return grouped;
   }, [allJourneys, maxChanges]);
 
@@ -229,20 +217,9 @@ function App() {
   // --- Event Handler for Form Submission ---
   const handleSubmit = async (event) => {
     event.preventDefault();
-    
-    // Reset states
-    setError(null);
-    setBerthList([]);
-    setScheduleList([]);
-    setChartInfo(null);
-    setAllJourneys([]);
-    setExpandedPathKey(null);
-    setMaxStops(1);
-    setMaxChanges(1);
-    let currentErrors = [];
-    let processedSchedule = [];
+    setError(null); setBerthList([]); setScheduleList([]); setChartInfo(null); setAllJourneys([]); setExpandedPathKey(null); setMaxStops(1); setMaxChanges(1);
+    let currentErrors = []; let processedSchedule = [];
 
-    // --- Step 1: Immediately process and display the manual schedule JSON ---
     if (manualScheduleJson.trim()) {
         try {
             const parsed = JSON.parse(manualScheduleJson);
@@ -254,63 +231,35 @@ function App() {
                     return { ...stn, travelDuration: duration };
                 });
                 setScheduleList(processedSchedule);
-
                 const boardingInfo = processedSchedule.find(s => s.stationCode === stationCode);
                 const destinationInfo = processedSchedule.find(s => s.stationCode === destinationStation);
                 if (boardingInfo && destinationInfo) {
                     const max = parseInt(destinationInfo.stnSerialNumber) - parseInt(boardingInfo.stnSerialNumber);
-                    setMaxStops(max > 1 ? max : 1);
-                    setMaxChanges(max > 1 ? max : 1);
+                    setMaxStops(max > 1 ? max : 1); setMaxChanges(max > 1 ? max : 1);
                 }
-
-            } else {
-                currentErrors.push("Manual schedule JSON does not contain 'stationList'.");
-            }
-        } catch (e) { 
-            currentErrors.push(`Invalid Schedule JSON: ${e.message}`); 
-        }
-    } else {
-        currentErrors.push("Schedule JSON cannot be empty.");
-    }
+            } else { currentErrors.push("Manual schedule JSON does not contain 'stationList'."); }
+        } catch (e) { currentErrors.push(`Invalid Schedule JSON: ${e.message}`); }
+    } else { currentErrors.push("Schedule JSON cannot be empty."); }
     
-    if (currentErrors.length > 0) {
-        setError(currentErrors.join('\n'));
-        return;
-    }
+    if (currentErrors.length > 0) { setError(currentErrors.join('\n')); return; }
 
-    // --- Step 2: Fetch berth data in the background ---
     setIsLoading(true);
     try {
-        const journeyDate = getCurrentDate();
         const compositionResponse = await fetchTrainComposition(trainNo, journeyDate, stationCode);
-
         if (compositionResponse.error || !compositionResponse.remote || !compositionResponse.from) {
-             setError(prev => (prev ? prev + '\n' : '') + `Could not get train composition: ${compositionResponse.error || 'Missing data'}`);
-             setIsLoading(false);
-             return;
+             setError(prev => (prev ? prev + '\n' : '') + `Could not get train composition: ${compositionResponse.error || 'Missing data'}`); setIsLoading(false); return;
         }
-        
-        setChartInfo({
-            chartOneDate: compositionResponse.chartOneDate,
-            chartTwoDate: compositionResponse.chartTwoDate,
-            remoteStationName: compositionResponse.remote // Corrected key
-        });
-        
+        setChartInfo({ chartOneDate: compositionResponse.chartOneDate, chartTwoDate: compositionResponse.chartTwoDate, remoteStationName: compositionResponse.remote });
         const berthResponse = await fetchVacantBerths(trainNo, stationCode, journeyDate, compositionResponse.remote, compositionResponse.from);
-
-        if (berthResponse.error) {
-            setError(prev => prev ? `${prev}\nBerths: ${berthResponse.error}` : `Berths: ${berthResponse.error}`);
+        if (berthResponse.error) { setError(prev => prev ? `${prev}\nBerths: ${berthResponse.error}` : `Berths: ${berthResponse.error}`);
         } else if (berthResponse.vbd) {
             const destinationInfo = processedSchedule.find(s => s.stationCode === destinationStation);
             const boardingInfo = processedSchedule.find(s => s.stationCode === stationCode);
-
             if (!destinationInfo || !boardingInfo) {
-                setError(prev => (prev ? prev + '\n' : '') + `Boarding or Destination station not in schedule. Cannot process berths.`);
-                setBerthList([]);
+                setError(prev => (prev ? prev + '\n' : '') + `Boarding or Destination station not in schedule. Cannot process berths.`); setBerthList([]);
             } else {
                 const destinationSerialNumber = parseInt(destinationInfo.stnSerialNumber, 10);
                 const boardingSerialNumber = parseInt(boardingInfo.stnSerialNumber, 10);
-
                 const finalBerths = berthResponse.vbd.map(berth => {
                     let manipulatedBerth = { ...berth };
                     const fromStationInfo = processedSchedule.find(s => s.stationCode === manipulatedBerth.from);
@@ -333,29 +282,19 @@ function App() {
                     const duration = calculateDuration(fromStation.departureTime, fromStation.dayCount, toStation.arrivalTime, toStation.dayCount);
                     return { ...berth, travelDuration: duration };
                 });
-
                 setBerthList(finalBerths);
-                
-                const possibleJourneys = findPossibleJourneys(stationCode, destinationStation, finalBerths);
-                setAllJourneys(possibleJourneys);
+                setAllJourneys(findPossibleJourneys(stationCode, destinationStation, finalBerths));
             }
         }
-
-    } catch (err) {
-        setError(prev => prev ? `${prev}\nBerth Fetch Failed: ${err.message}` : `Berth Fetch Failed: Check console. ${err.message}`);
-    } finally {
-        setIsLoading(false);
-    }
+    } catch (err) { setError(prev => prev ? `${prev}\nBerth Fetch Failed: ${err.message}` : `Berth Fetch Failed: Check console. ${err.message}`);
+    } finally { setIsLoading(false); }
   };
 
   const SortButton = ({ sortKey, children }) => {
     const isActive = sortConfig.key === sortKey;
     const directionIcon = sortConfig.direction === 'ascending' ? '▲' : '▼';
     return (
-        <button 
-            onClick={() => requestSort(sortKey)} 
-            className={`px-3 py-1 text-xs rounded-md transition-colors ${isActive ? 'bg-orange-600 text-white' : 'bg-gray-600 hover:bg-gray-500'}`}
-        >
+        <button onClick={() => requestSort(sortKey)} className={`px-3 py-1 text-xs rounded-md transition-colors ${isActive ? 'bg-orange-600 text-white' : 'bg-gray-600 hover:bg-gray-500'}`}>
             {children} {isActive && <span className="ml-1">{directionIcon}</span>}
         </button>
     );
@@ -368,37 +307,37 @@ function App() {
   return (
     <div className="bg-gray-900 min-h-screen flex items-start justify-center font-sans text-white p-4 pt-10">
       <div className="w-full max-w-4xl mx-auto">
-        
         <header className="text-center mb-10">
-          <h1 className="text-4xl md:text-5xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-teal-500">
-            Train Journey Planner
-          </h1>
+          <h1 className="text-4xl md:text-5xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-teal-500">Train Journey Planner</h1>
           <p className="text-gray-400 mt-2">Find vacant berths and construct possible journeys.</p>
         </header>
 
         <div className="bg-gray-800 p-8 rounded-xl shadow-2xl border border-gray-700">
           <form onSubmit={handleSubmit}>
-            <div className="grid md:grid-cols-3 gap-6 mb-6">
+            <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
               <div>
                 <label htmlFor="train-no" className="block mb-2 text-sm font-medium text-gray-300">Train Number</label>
-                <input type="text" id="train-no" value={trainNo} onChange={(e) => setTrainNo(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500" placeholder="For Berth API" />
+                <input type="text" id="train-no" value={trainNo} onChange={(e) => setTrainNo(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"/>
+              </div>
+              <div>
+                <label htmlFor="journey-date" className="block mb-2 text-sm font-medium text-gray-300">Date</label>
+                <input type="date" id="journey-date" value={journeyDate} onChange={(e) => setJourneyDate(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"/>
               </div>
               <div>
                 <label htmlFor="station-code" className="block mb-2 text-sm font-medium text-gray-300">Boarding Station</label>
-                <input type="text" id="station-code" value={stationCode} onChange={(e) => setStationCode(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500" placeholder="For Berth API" />
+                <input type="text" id="station-code" value={stationCode} onChange={(e) => setStationCode(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"/>
               </div>
                <div>
                 <label htmlFor="dest-station" className="block mb-2 text-sm font-medium text-gray-300">Destination</label>
-                <input type="text" id="dest-station" value={destinationStation} onChange={(e) => setDestinationStation(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500" placeholder="Filter Berths" />
+                <input type="text" id="dest-station" value={destinationStation} onChange={(e) => setDestinationStation(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"/>
               </div>
-              <div className="md:col-span-3">
+              <div className="lg:col-span-4">
                  <label htmlFor="manual-schedule-json" className="block mb-2 text-sm font-medium text-gray-300">Schedule JSON</label>
-                 <textarea id="manual-schedule-json" rows="5" value={manualScheduleJson} onChange={(e) => setManualScheduleJson(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 font-mono text-xs" placeholder='Paste Schedule JSON here...'></textarea>
+                 <textarea id="manual-schedule-json" rows="5" value={manualScheduleJson} onChange={(e) => setManualScheduleJson(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 font-mono text-xs"></textarea>
               </div>
             </div>
-            
             <button type="submit" disabled={isLoading} className="w-full mt-6 bg-gradient-to-r from-orange-600 to-teal-600 hover:from-orange-700 hover:to-teal-700 text-white font-bold py-3 px-4 rounded-lg transition-all duration-300 ease-in-out transform hover:scale-105 disabled:from-gray-500 disabled:to-gray-600 disabled:cursor-not-allowed">
-              {isLoading ? 'Finding Berths...' : 'Find Journeys'}
+              {isLoading ? 'Finding Berths...' : 'Plan My Journey'}
             </button>
           </form>
         </div>
@@ -408,20 +347,10 @@ function App() {
           
           {chartInfo && !isLoading && (
             <div className="bg-gray-800/50 p-6 rounded-xl border border-gray-700 text-sm">
-                <p className="text-gray-300 text-center mb-4">
-                    <span className="font-semibold text-teal-400">Remote Station:</span> {chartInfo.remoteStationName}
-                </p>
+                <p className="text-gray-300 text-center mb-4"><span className="font-semibold text-teal-400">Remote Station:</span> {chartInfo.remoteStationName}</p>
                 <div className="flex justify-center gap-4 text-xs text-gray-400">
-                    <div className="bg-gray-700 p-3 rounded-lg text-center">
-                        <p className="font-semibold mb-1">Chart 1 Prepared</p>
-                        <p className="text-white">{formatDateTimeAMPM(chartInfo.chartOneDate)}</p>
-                    </div>
-                    {chartInfo.chartTwoDate && 
-                        <div className="bg-gray-700 p-3 rounded-lg text-center">
-                            <p className="font-semibold mb-1">Chart 2 Prepared</p>
-                            <p className="text-white">{formatDateTimeAMPM(chartInfo.chartTwoDate)}</p>
-                        </div>
-                    }
+                    <div className="bg-gray-700 p-3 rounded-lg text-center"><p className="font-semibold mb-1">Chart 1 Prepared</p><p className="text-white">{formatDateTimeAMPM(chartInfo.chartOneDate)}</p></div>
+                    {chartInfo.chartTwoDate && <div className="bg-gray-700 p-3 rounded-lg text-center"><p className="font-semibold mb-1">Chart 2 Prepared</p><p className="text-white">{formatDateTimeAMPM(chartInfo.chartTwoDate)}</p></div>}
                 </div>
             </div>
           )}
