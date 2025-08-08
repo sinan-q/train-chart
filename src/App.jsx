@@ -253,15 +253,22 @@ function App() {
   };
 
   // --- Filter and Group journeys based on the slider for rendering ---
-  const groupedAndFilteredJourneys = useMemo(() => {
+  const { groupedAndFilteredJourneys, journeyTitle } = useMemo(() => {
     const filtered = allJourneys.filter(journey => journey.length <= maxChanges);
+    const title = `Possible Journeys (${filtered.length} complete paths)`;
+
     const grouped = filtered.reduce((acc, journey) => {
       const pathKey = journey[0].from + '→' + journey.map(b => b.to).join('→');
       if (!acc[pathKey]) acc[pathKey] = [];
       acc[pathKey].push(journey);
       return acc;
     }, {});
-    return grouped;
+
+    const sortedEntries = Object.entries(grouped).sort(([, groupA], [, groupB]) => {
+        return groupA[0].length - groupB[0].length;
+    });
+
+    return { groupedAndFilteredJourneys: Object.fromEntries(sortedEntries), journeyTitle: title };
   }, [allJourneys, maxChanges]);
 
 
@@ -355,6 +362,15 @@ function App() {
             setScheduleList(processedSchedule);
             setStationCode(processedSchedule[0].stationCode);
             setDestinationStation(processedSchedule[processedSchedule.length - 1].stationCode);
+            
+            const boardingInfo = processedSchedule[0];
+            const destinationInfo = processedSchedule[processedSchedule.length - 1];
+            if (boardingInfo && destinationInfo) {
+                const max = parseInt(destinationInfo.stnSerialNumber) - parseInt(boardingInfo.stnSerialNumber);
+                setMaxStops(max > 1 ? max : 1); 
+                setMaxChanges(1); // Reset slider to 1 on new schedule
+            }
+
         } else {
             throw new Error("No schedule found for this train.");
         }
@@ -483,7 +499,7 @@ function App() {
           {allJourneys.length > 0 && 
             <div className="bg-gray-800/50 p-6 rounded-xl border border-gray-700">
               <div className="flex justify-between items-center mb-4 flex-wrap gap-y-2">
-                <h2 className="text-2xl font-semibold text-green-400">Possible Journeys ({Object.keys(groupedAndFilteredJourneys).length} paths)</h2>
+                <h2 className="text-2xl font-semibold text-green-400">{journeyTitle}</h2>
                 <div className="flex items-center gap-3 w-full sm:w-auto">
                     <label htmlFor="max-changes-slider" className="text-sm text-gray-400 whitespace-nowrap">Max Changes:</label>
                     <input id="max-changes-slider" type="range" min="1" max={maxStops} value={maxChanges} onChange={(e) => setMaxChanges(Number(e.target.value))} className="w-full h-2 bg-gray-600 rounded-lg appearance-none cursor-pointer"/>
