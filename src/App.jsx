@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 
 // --- Helper function to calculate duration between two times, considering day changes ---
 const calculateDuration = (startTime, startDay, endTime, endDay) => {
@@ -107,11 +107,19 @@ function App() {
   const [chartInfo, setChartInfo] = useState(null);
   const [allJourneys, setAllJourneys] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [isScheduleLoading, setIsScheduleLoading] = useState(false);
   const [error, setError] = useState(null);
   const [sortConfig, setSortConfig] = useState({ key: null, direction: 'ascending' });
   const [maxChanges, setMaxChanges] = useState(1);
   const [maxStops, setMaxStops] = useState(1);
   const [expandedPathKey, setExpandedPathKey] = useState(null);
+
+  // State for autocomplete features
+  const [allTrains, setAllTrains] = useState([]);
+  const [trainSuggestions, setTrainSuggestions] = useState([]);
+  const [showTrainSuggestions, setShowTrainSuggestions] = useState(false);
+  const [stationSuggestions, setStationSuggestions] = useState([]);
+  const [showStationSuggestions, setShowStationSuggestions] = useState(null); // 'boarding' or 'destination'
 
   // --- API Fetch Functions with Timeout ---
   const fetchWithTimeout = (url, options, timeout = 10000, isText = false) => {
@@ -134,28 +142,44 @@ function App() {
         });
   };
 
+  // --- Fetch all trains on initial load ---
+  useEffect(() => {
+    const fetchAllTrainsList = async () => {
+        try {
+            const url = "https://www.irctc.co.in/eticketing/trainList";
+            const responseText = await fetchWithTimeout(url, { method: 'GET' }, 15000, true);
+            if (responseText) {
+                const parsedTrains = responseText.split(',')
+                    .map(item => {
+                        const cleanItem = item.replace(/"/g, '').trim();
+                        const parts = cleanItem.split(' - ');
+                        if (parts.length === 2) {
+                            return { trainNo: parts[0].trim(), trainName: parts[1].trim() };
+                        }
+                        return null;
+                    })
+                    .filter(Boolean); // Filter out any null entries
+                setAllTrains(parsedTrains);
+            }
+        } catch (e) {
+            console.error("Failed to fetch initial train list:", e);
+        }
+    };
+    fetchAllTrainsList();
+  }, []);
+
   const fetchTrainScheduleFromErail = async (trainNumber) => {
-    // Step 1: Get train details including the internal train_id from erail
     const trainDetailsUrl = `https://erail.in/rail/getTrains.aspx?TrainNo=${trainNumber}&DataSource=0&Language=0&Cache=true`;
     const responseText = await fetchWithTimeout(trainDetailsUrl, {}, 5000, true);
-
-    // Step 2: Parse the response using the provided CheckTrain logic
     const parts = responseText.split("~~~~~~~~");
     if (parts[0].includes("Train not found") || parts[0].includes("Please try again")) {
         throw new Error(parts[0].replaceAll("~", ""));
     }
-    
     const detailsPart = parts[1].split("~").filter(el => el !== "");
     const trainId = detailsPart[12];
-    if (!trainId) {
-        throw new Error("Could not parse train_id from erail.in response.");
-    }
-
-    // Step 3: Get the route using the extracted train ID
+    if (!trainId) throw new Error("Could not parse train_id from erail.in response.");
     const routeUrl = `https://erail.in/data.aspx?Action=TRAINROUTE&Password=2012&Data1=${trainId}&Data2=0&Cache=true`;
     const routeResponseText = await fetchWithTimeout(routeUrl, {}, 5000, true);
-    
-    // Step 4: Parse the custom route string and map to our format
     const stationsData = routeResponseText.split("~^");
     const stationList = stationsData.map((stationStr, index) => {
         const parts = stationStr.split("~").filter(Boolean);
@@ -170,7 +194,6 @@ function App() {
             dayCount: parts[7],
         };
     }).filter(Boolean);
-
     return { stationList };
   };
 
@@ -245,34 +268,14 @@ function App() {
   // --- Event Handler for Form Submission ---
   const handleSubmit = async (event) => {
     event.preventDefault();
-    setError(null); setBerthList([]); setScheduleList([]); setChartInfo(null); setAllJourneys([]); setExpandedPathKey(null); setMaxStops(1); setMaxChanges(1);
+    setError(null); setBerthList([]); setChartInfo(null); setAllJourneys([]); setExpandedPathKey(null);
     setIsLoading(true);
     
-    let processedSchedule = [];
-
     try {
-        // --- Step 1: Fetch and process schedule from erail.in ---
-        const scheduleData = await fetchTrainScheduleFromErail(trainNo);
-        if (scheduleData.stationList && scheduleData.stationList.length > 0) {
-            processedSchedule = scheduleData.stationList.map((stn, index, arr) => {
-                if (index === 0) return { ...stn, travelDuration: '--' };
-                const prevStn = arr[index - 1];
-                const duration = calculateDuration(prevStn.departureTime, prevStn.dayCount, stn.arrivalTime, stn.dayCount);
-                return { ...stn, travelDuration: duration };
-            });
-            setScheduleList(processedSchedule);
-
-            const boardingInfo = processedSchedule.find(s => s.stationCode === stationCode);
-            const destinationInfo = processedSchedule.find(s => s.stationCode === destinationStation);
-            if (boardingInfo && destinationInfo) {
-                const max = parseInt(destinationInfo.stnSerialNumber) - parseInt(boardingInfo.stnSerialNumber);
-                setMaxStops(max > 1 ? max : 1); setMaxChanges(max > 1 ? max : 1);
-            }
-        } else {
-            throw new Error("Could not fetch or parse train schedule.");
+        if (scheduleList.length === 0) {
+            throw new Error("Please select a valid train to load its schedule first.");
         }
 
-        // --- Step 2: Fetch composition and then berths ---
         const compositionResponse = await fetchTrainComposition(trainNo, journeyDate, stationCode);
         if (compositionResponse.error || !compositionResponse.remote || !compositionResponse.from) {
              throw new Error(`Could not get train composition: ${compositionResponse.error || 'Missing data'}`);
@@ -283,8 +286,8 @@ function App() {
         if (berthResponse.error) {
             setError(prev => prev ? `${prev}\nBerths: ${berthResponse.error}` : `Berths: ${berthResponse.error}`);
         } else if (berthResponse.vbd) {
-            const destinationInfo = processedSchedule.find(s => s.stationCode === destinationStation);
-            const boardingInfo = processedSchedule.find(s => s.stationCode === stationCode);
+            const destinationInfo = scheduleList.find(s => s.stationCode === destinationStation);
+            const boardingInfo = scheduleList.find(s => s.stationCode === stationCode);
             if (!destinationInfo || !boardingInfo) {
                 setError(prev => (prev ? prev + '\n' : '') + `Boarding or Destination station not in schedule. Cannot process berths.`); setBerthList([]);
             } else {
@@ -292,23 +295,23 @@ function App() {
                 const boardingSerialNumber = parseInt(boardingInfo.stnSerialNumber, 10);
                 const finalBerths = berthResponse.vbd.map(berth => {
                     let manipulatedBerth = { ...berth };
-                    const fromStationInfo = processedSchedule.find(s => s.stationCode === manipulatedBerth.from);
-                    const toStationInfo = processedSchedule.find(s => s.stationCode === manipulatedBerth.to);
+                    const fromStationInfo = scheduleList.find(s => s.stationCode === manipulatedBerth.from);
+                    const toStationInfo = scheduleList.find(s => s.stationCode === manipulatedBerth.to);
                     if (!fromStationInfo || !toStationInfo) return null;
                     if (parseInt(fromStationInfo.stnSerialNumber, 10) < boardingSerialNumber) manipulatedBerth.from = stationCode;
                     if (parseInt(toStationInfo.stnSerialNumber, 10) > destinationSerialNumber) manipulatedBerth.to = destinationStation;
                     return manipulatedBerth;
                 }).filter(berth => {
                     if (!berth) return false;
-                    const fromStationInfo = processedSchedule.find(s => s.stationCode === berth.from);
-                    const toStationInfo = processedSchedule.find(s => s.stationCode === berth.to);
+                    const fromStationInfo = scheduleList.find(s => s.stationCode === berth.from);
+                    const toStationInfo = scheduleList.find(s => s.stationCode === berth.to);
                     if (!fromStationInfo || !toStationInfo) return false;
                     const fromSerialNumber = parseInt(fromStationInfo.stnSerialNumber, 10);
                     const toSerialNumber = parseInt(toStationInfo.stnSerialNumber, 10);
                     return fromSerialNumber < toSerialNumber && fromSerialNumber < destinationSerialNumber && toSerialNumber > boardingSerialNumber;
                 }).map(berth => {
-                    const fromStation = processedSchedule.find(s => s.stationCode === berth.from);
-                    const toStation = processedSchedule.find(s => s.stationCode === berth.to);
+                    const fromStation = scheduleList.find(s => s.stationCode === berth.from);
+                    const toStation = scheduleList.find(s => s.stationCode === berth.to);
                     const duration = calculateDuration(fromStation.departureTime, fromStation.dayCount, toStation.arrivalTime, toStation.dayCount);
                     return { ...berth, travelDuration: duration };
                 });
@@ -321,6 +324,65 @@ function App() {
     } finally {
         setIsLoading(false);
     }
+  };
+
+  const handleTrainInputChange = (e) => {
+    const value = e.target.value;
+    setTrainNo(value);
+    if (value) {
+      const filtered = allTrains.filter(train => train.trainNo.startsWith(value) || train.trainName.toLowerCase().includes(value.toLowerCase())).slice(0, 10);
+      setTrainSuggestions(filtered);
+      setShowTrainSuggestions(true);
+    } else {
+      setShowTrainSuggestions(false);
+    }
+  };
+
+  const handleSuggestionClick = async (train) => {
+    setTrainNo(train.trainNo);
+    setShowTrainSuggestions(false);
+    setIsScheduleLoading(true);
+    setError(null); setScheduleList([]); setBerthList([]); setAllJourneys([]);
+    try {
+        const scheduleData = await fetchTrainScheduleFromErail(train.trainNo);
+        if (scheduleData.stationList && scheduleData.stationList.length > 0) {
+            const processedSchedule = scheduleData.stationList.map((stn, index, arr) => {
+                if (index === 0) return { ...stn, travelDuration: '--' };
+                const prevStn = arr[index - 1];
+                const duration = calculateDuration(prevStn.departureTime, prevStn.dayCount, stn.arrivalTime, stn.dayCount);
+                return { ...stn, travelDuration: duration };
+            });
+            setScheduleList(processedSchedule);
+            setStationCode(processedSchedule[0].stationCode);
+            setDestinationStation(processedSchedule[processedSchedule.length - 1].stationCode);
+        } else {
+            throw new Error("No schedule found for this train.");
+        }
+    } catch (err) {
+        setError(err.message);
+    } finally {
+        setIsScheduleLoading(false);
+    }
+  };
+  
+  const handleStationInputChange = (e, type) => {
+    const value = e.target.value;
+    if (type === 'boarding') setStationCode(value);
+    else setDestinationStation(value);
+
+    if (value && scheduleList.length > 0) {
+        const filtered = scheduleList.filter(stn => stn.stationCode.toLowerCase().startsWith(value.toLowerCase()) || stn.stationName.toLowerCase().includes(value.toLowerCase())).slice(0, 10);
+        setStationSuggestions(filtered);
+        setShowStationSuggestions(type);
+    } else {
+        setShowStationSuggestions(null);
+    }
+  };
+
+  const handleStationSuggestionClick = (station, type) => {
+    if (type === 'boarding') setStationCode(station.stationCode);
+    else setDestinationStation(station.stationCode);
+    setShowStationSuggestions(null);
   };
 
   const SortButton = ({ sortKey, children }) => {
@@ -348,25 +410,40 @@ function App() {
         <div className="bg-gray-800 p-8 rounded-xl shadow-2xl border border-gray-700">
           <form onSubmit={handleSubmit}>
             <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
-              <div>
+              <div className="relative" onBlur={() => setTimeout(() => setShowTrainSuggestions(false), 150) }>
                 <label htmlFor="train-no" className="block mb-2 text-sm font-medium text-gray-300">Train Number</label>
-                <input type="text" id="train-no" value={trainNo} onChange={(e) => setTrainNo(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"/>
+                <input type="text" id="train-no" value={trainNo} onChange={handleTrainInputChange} onFocus={handleTrainInputChange} autoComplete="off" className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"/>
+                {showTrainSuggestions && trainSuggestions.length > 0 && (
+                    <ul className="absolute z-30 w-full mt-1 bg-gray-600 border border-gray-500 rounded-lg shadow-lg max-h-60 overflow-y-auto">
+                        {trainSuggestions.map(train => (<li key={train.trainNo} onMouseDown={() => handleSuggestionClick(train)} className="px-4 py-2 text-sm text-white cursor-pointer hover:bg-gray-500">{train.trainNo} - {train.trainName}</li>))}
+                    </ul>
+                )}
               </div>
               <div>
                 <label htmlFor="journey-date" className="block mb-2 text-sm font-medium text-gray-300">Date</label>
                 <input type="date" id="journey-date" value={journeyDate} onChange={(e) => setJourneyDate(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"/>
               </div>
-              <div>
+              <div className="relative" onBlur={() => setTimeout(() => setShowStationSuggestions(null), 150) }>
                 <label htmlFor="station-code" className="block mb-2 text-sm font-medium text-gray-300">Boarding Station</label>
-                <input type="text" id="station-code" value={stationCode} onChange={(e) => setStationCode(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"/>
+                <input type="text" id="station-code" value={stationCode} onChange={(e) => handleStationInputChange(e, 'boarding')} onFocus={(e) => handleStationInputChange(e, 'boarding')} autoComplete="off" className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"/>
+                {showStationSuggestions === 'boarding' && stationSuggestions.length > 0 && (
+                    <ul className="absolute z-20 w-full mt-1 bg-gray-600 border border-gray-500 rounded-lg shadow-lg max-h-60 overflow-y-auto">
+                        {stationSuggestions.map(stn => (<li key={stn.stationCode} onMouseDown={() => handleStationSuggestionClick(stn, 'boarding')} className="px-4 py-2 text-sm text-white cursor-pointer hover:bg-gray-500">{stn.stationCode} - {stn.stationName}</li>))}
+                    </ul>
+                )}
               </div>
-               <div>
+               <div className="relative" onBlur={() => setTimeout(() => setShowStationSuggestions(null), 150) }>
                 <label htmlFor="dest-station" className="block mb-2 text-sm font-medium text-gray-300">Destination</label>
-                <input type="text" id="dest-station" value={destinationStation} onChange={(e) => setDestinationStation(e.target.value)} className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"/>
+                <input type="text" id="dest-station" value={destinationStation} onChange={(e) => handleStationInputChange(e, 'destination')} onFocus={(e) => handleStationInputChange(e, 'destination')} autoComplete="off" className="w-full p-3 bg-gray-700 border border-gray-600 rounded-lg focus:outline-none focus:ring-2 focus:ring-orange-500"/>
+                {showStationSuggestions === 'destination' && stationSuggestions.length > 0 && (
+                    <ul className="absolute z-20 w-full mt-1 bg-gray-600 border border-gray-500 rounded-lg shadow-lg max-h-60 overflow-y-auto">
+                        {stationSuggestions.map(stn => (<li key={stn.stationCode} onMouseDown={() => handleStationSuggestionClick(stn, 'destination')} className="px-4 py-2 text-sm text-white cursor-pointer hover:bg-gray-500">{stn.stationCode} - {stn.stationName}</li>))}
+                    </ul>
+                )}
               </div>
             </div>
-            <button type="submit" disabled={isLoading} className="w-full mt-6 bg-gradient-to-r from-orange-600 to-teal-600 hover:from-orange-700 hover:to-teal-700 text-white font-bold py-3 px-4 rounded-lg transition-all duration-300 ease-in-out transform hover:scale-105 disabled:from-gray-500 disabled:to-gray-600 disabled:cursor-not-allowed">
-              {isLoading ? 'Planning Journey...' : 'Plan My Journey'}
+            <button type="submit" disabled={isLoading || isScheduleLoading} className="w-full mt-6 bg-gradient-to-r from-orange-600 to-teal-600 hover:from-orange-700 hover:to-teal-700 text-white font-bold py-3 px-4 rounded-lg transition-all duration-300 ease-in-out transform hover:scale-105 disabled:from-gray-500 disabled:to-gray-600 disabled:cursor-not-allowed">
+              {isLoading ? 'Finding Berths...' : (isScheduleLoading ? 'Loading Schedule...' : 'Find Journeys')}
             </button>
           </form>
         </div>
@@ -384,6 +461,7 @@ function App() {
             </div>
           )}
 
+          {isScheduleLoading && <div className="text-center text-gray-400">Fetching train schedule...</div>}
           {scheduleList.length > 0 && 
             <div className="bg-gray-800/50 p-6 rounded-xl border border-gray-700">
               <h2 className="text-2xl font-semibold mb-4 text-teal-300">Train Schedule</h2>
@@ -391,9 +469,7 @@ function App() {
             </div>
           }
 
-          {isLoading && !scheduleList.length && <div className="text-center text-gray-400">Fetching schedule and vacant berths...</div>}
-          {isLoading && scheduleList.length > 0 && <div className="text-center text-gray-400">Fetching vacant berths...</div>}
-
+          {isLoading && <div className="text-center text-gray-400">Fetching vacant berths...</div>}
           {berthList.length > 0 && 
             <div className="bg-gray-800/50 p-6 rounded-xl border border-gray-700">
               <div className="flex justify-between items-center mb-4 flex-wrap gap-y-2">
