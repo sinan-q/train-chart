@@ -113,6 +113,8 @@ function App() {
   const [maxChanges, setMaxChanges] = useState(1);
   const [maxStops, setMaxStops] = useState(1);
   const [expandedPathKey, setExpandedPathKey] = useState(null);
+  const [isGrouped, setIsGrouped] = useState(false);
+  const [expandedBerthGroup, setExpandedBerthGroup] = useState(null);
 
   // State for autocomplete features
   const [allTrains, setAllTrains] = useState([]);
@@ -271,6 +273,18 @@ function App() {
     return { groupedAndFilteredJourneys: Object.fromEntries(sortedEntries), journeyTitle: title };
   }, [allJourneys, maxChanges]);
 
+  // --- Grouping logic for available berths ---
+  const groupedBerths = useMemo(() => {
+    return sortedBerths.reduce((acc, berth) => {
+        const key = `${berth.from} → ${berth.to}`;
+        if (!acc[key]) {
+            acc[key] = [];
+        }
+        acc[key].push(berth);
+        return acc;
+    }, {});
+  }, [sortedBerths]);
+
 
   // --- Event Handler for Form Submission ---
   const handleSubmit = async (event) => {
@@ -415,6 +429,10 @@ function App() {
     setExpandedPathKey(prevKey => (prevKey === pathKey ? null : pathKey));
   };
 
+  const handleBerthGroupToggle = (groupKey) => {
+    setExpandedBerthGroup(prevKey => (prevKey === groupKey ? null : groupKey));
+  };
+
   return (
     <div className="bg-gray-900 min-h-screen flex items-start justify-center font-sans text-white p-4 pt-10">
       <div className="w-full max-w-4xl mx-auto">
@@ -490,9 +508,36 @@ function App() {
             <div className="bg-gray-800/50 p-6 rounded-xl border border-gray-700">
               <div className="flex justify-between items-center mb-4 flex-wrap gap-y-2">
                 <h2 className="text-2xl font-semibold text-orange-300">Available Berths ({sortedBerths.length})</h2>
-                <div className="flex items-center gap-2 flex-wrap"><span className="text-xs text-gray-400">Sort by:</span><SortButton sortKey="coachName">Coach</SortButton><SortButton sortKey="berthCode">Type</SortButton><SortButton sortKey="from">From</SortButton><SortButton sortKey="to">To</SortButton><SortButton sortKey="travelDuration">Duration</SortButton></div>
+                <div className="flex items-center gap-2 flex-wrap">
+                    <label className="flex items-center cursor-pointer text-xs text-gray-400">
+                        <span className="mr-2">Group by Route:</span>
+                        <div className="relative">
+                            <input type="checkbox" checked={isGrouped} onChange={() => setIsGrouped(!isGrouped)} className="sr-only" />
+                            <div className="block bg-gray-600 w-10 h-6 rounded-full"></div>
+                            <div className={`dot absolute left-1 top-1 bg-white w-4 h-4 rounded-full transition-transform ${isGrouped ? 'transform translate-x-full bg-orange-400' : ''}`}></div>
+                        </div>
+                    </label>
+                    <span className="text-xs text-gray-400 mx-2">|</span>
+                    <span className="text-xs text-gray-400">Sort by:</span><SortButton sortKey="coachName">Coach</SortButton><SortButton sortKey="berthCode">Type</SortButton><SortButton sortKey="from">From</SortButton><SortButton sortKey="to">To</SortButton><SortButton sortKey="travelDuration">Duration</SortButton>
+                </div>
               </div>
-              <ul className="space-y-3 max-h-96 overflow-y-auto">{sortedBerths.map((item, index) => (<li key={index} className="bg-gray-700 p-4 rounded-lg grid grid-cols-2 md:grid-cols-4 gap-4 items-center text-sm"><span className="font-medium text-white">Coach: {item.coachName}</span><span className="text-gray-300 text-center">Berth: {item.berthNumber} ({item.berthCode})</span><span className="text-xs text-gray-400 bg-gray-800 px-2 py-1 rounded-full justify-self-center">{item.from} → {item.to}</span><span className="text-orange-400 text-right">Duration: {item.travelDuration}</span></li>))}</ul>
+              <ul className="space-y-3 max-h-96 overflow-y-auto">
+                {isGrouped ? Object.entries(groupedBerths).map(([key, berths]) => {
+                    const isExpanded = expandedBerthGroup === key;
+                    return (
+                        <li key={key} className="bg-gray-700 rounded-lg">
+                            <button onClick={() => handleBerthGroupToggle(key)} className="w-full p-4 flex justify-between items-center text-left">
+                                <span className="font-semibold text-sm">{key}</span>
+                                <div className="flex items-center">
+                                    <span className="text-xs text-gray-400 mr-3">{berths.length} berth(s)</span>
+                                    <span className={`transform transition-transform duration-200 ${isExpanded ? 'rotate-90' : ''}`}>▶</span>
+                                </div>
+                            </button>
+                            {isExpanded && <div className="px-4 pb-4 space-y-2 border-t border-gray-600 pt-3">{berths.map((item, index) => (<div key={index} className="grid grid-cols-3 gap-4 items-center text-xs"><span className="font-medium text-white">Coach: {item.coachName}</span><span className="text-gray-300 text-center">Berth: {item.berthNumber} ({item.berthCode})</span><span className="text-orange-400 text-right">Duration: {item.travelDuration}</span></div>))}</div>}
+                        </li>
+                    )
+                }) : sortedBerths.map((item, index) => (<li key={index} className="bg-gray-700 p-4 rounded-lg grid grid-cols-2 md:grid-cols-4 gap-4 items-center text-sm"><span className="font-medium text-white">Coach: {item.coachName}</span><span className="text-gray-300 text-center">Berth: {item.berthNumber} ({item.berthCode})</span><span className="text-xs text-gray-400 bg-gray-800 px-2 py-1 rounded-full justify-self-center">{item.from} → {item.to}</span><span className="text-orange-400 text-right">Duration: {item.travelDuration}</span></li>))}
+              </ul>
             </div>
           }
 
